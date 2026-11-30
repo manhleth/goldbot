@@ -44,6 +44,7 @@ from playbook.macro import apply_macro, macro_series
 from playbook.regime import apply_regime_exit
 from playbook.rsi_course import apply_rsi_filters
 from playbook.retest import retest
+from playbook.sr_reversal import sr_reversal
 from playbook.sr_zones import apply_sr, bounce, build_book
 from playbook.tl_scales import tl_retest
 from playbook.trend_structure import structure_trend
@@ -74,15 +75,28 @@ TREND_METHODS = {"ema": _ema_trend, "structure": _structure_trend}
 def _trend(data: MarketData, tf_cfg: dict) -> pd.DataFrame:
     df = data.frame(tf_cfg["tf"])
     trend = TREND_METHODS[tf_cfg.get("method", "ema")](df, tf_cfg)
-    return pd.DataFrame({"close_time": df["close_time"], "trend": trend})
+    fast_side = np.sign(df["close"] - ind.ema(df["close"], tf_cfg.get("fast", 50))).to_numpy()
+    return pd.DataFrame({"close_time": df["close_time"], "trend": trend, "fast_side": fast_side})
 
 
-def _aligned(orders: list[Order], trend: pd.DataFrame) -> list[Order]:
+# trend_filter.mode: giữ lệnh nào theo xu hướng t (+1/−1/0), phía giá so với EMA nhanh f (+1/−1) và chiều lệnh d
+TREND_MODES = {
+    "with": lambda t, f, d: t == d,                         # chỉ theo xu hướng (mặc định)
+    "against": lambda t, f, d: t == -d,                     # chỉ ngược xu hướng (nghiên cứu lệnh đảo chiều)
+    "reclaim": lambda t, f, d: t == -d and f == d,          # ngược xu hướng nhưng giá đã lấy lại EMA nhanh
+    "with_reclaim": lambda t, f, d: t == d or (t == -d and f == d),
+    "with_fast": lambda t, f, d: t == d and f == d,               # theo xu hướng và giá đang ở phía lệnh của EMA nhanh
+    "off": lambda t, f, d: True,                            # không lọc, chỉ ghi bối cảnh
+}
+
+
+def _aligned(orders: list[Order], trend: pd.DataFrame, mode: str = "with") -> list[Order]:
     if not orders:
         return orders
     times = pd.DataFrame({"close_time": [o.time for o in orders]})
-    state = pd.merge_asof(times, trend, on="close_time", direction="backward")["trend"].fillna(0).to_numpy()
-    return [o for o, t in zip(orders, state) if t == int(o.direction)]
+    at = pd.merge_asof(times, trend, on="close_time", direction="backward").fillna(0)
+    keep = TREND_MODES[mode]
+    return [o for o, t, f in zip(orders, at["trend"], at["fast_side"]) if keep(int(t), int(f), int(o.direction))]
 
 
 def _tf_hours(orders: list[Order], tz: str, windows: dict) -> list[Order]:
@@ -180,10 +194,12 @@ def unified(data: MarketData, p: dict) -> Signals:
     if "zone_bounce" in p["triggers"]:
         orders += bounce(data, book, {**p["sr"]["bounce"], "atr": p["sr"]["atr"]}, p["code"],
                          p["patterns"].get("scan_since"))
+    if "sr_reversal" in p["triggers"]:  # đảo chiều tại vùng S/R mạnh W1/D1 (playbook/sr_reversal.py)
+        orders += sr_reversal(data, p["sr_reversal"], p["code"], p["patterns"].get("scan_since"))
     orders.sort(key=lambda o: o.time)
     trend = _trend(data, p["trend_filter"]) if p["trend_filter"] else None
     if trend is not None:
-        orders = _aligned(orders, trend)
+        orders = _aligned(orders, trend, p["trend_filter"].get("mode", "with"))
     if "retest" in p["triggers"]:  # chiều theo cấu trúc khung lớn riêng (playbook/retest.py), không qua lọc EMA
         orders = sorted(orders + retest(data, p["patterns"], p["retest"], p["code"]),
                         key=lambda o: o.time)

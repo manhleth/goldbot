@@ -29,6 +29,16 @@ class MT5Source:
         raw["time"] = server_to_utc(pd.to_datetime(raw["time"], unit="s"), self._server_time)
         return normalize(raw, tf)
 
+    def server_now(self, local_now: pd.Timestamp, max_skew: pd.Timedelta) -> pd.Timestamp:
+        """Giờ hiện tại theo server (UTC) = giờ tick mới nhất. Nến chỉ coi là đã đóng khi server đã có tick sau giờ
+        đóng → đồng hồ máy chạy nhanh/chậm không làm đọc nhầm nến đang hình thành. Không có tick, hoặc tick lệch
+        quá `max_skew` (thị trường nghỉ, mất kết nối) → dùng đồng hồ máy."""
+        tick = self._mt5.symbol_info_tick(self._symbol)
+        if tick is None or not tick.time_msc:
+            return local_now
+        server = server_to_utc(pd.Series([pd.Timestamp(tick.time_msc, unit="ms")]), self._server_time).iat[0]
+        return server if abs(server - local_now) <= max_skew else local_now
+
     def fetch_last(self, tf: str, count: int, now: pd.Timestamp) -> pd.DataFrame:
         rates = self._mt5.copy_rates_from_pos(self._symbol, self._timeframe(tf), 0, count + 1)
         return closed_only(self._to_frame(rates, tf), now).tail(count).reset_index(drop=True)

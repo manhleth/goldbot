@@ -460,3 +460,27 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   Thẻ bot hiện "Tín hiệu bị lỡ — còn vào được" + nút Vào lệnh → web ghi `run/bot_<tên>.late.json`, bot kiểm tra lại với
   giá mới nhất rồi mới vào (SL gốc, lot tính lại để rủi ro tiền không đổi, lý do ghi "Vào trễ bằng tay"). Tín hiệu cũ
   đổi lý do thành `late_manual`. Web vẫn không tự đặt lệnh.
+- Nghiên cứu lệnh ngược xu hướng (không áp dụng): thêm `trend_filter.mode` (with | against | reclaim | with_reclaim | off,
+  mặc định with). Từng năm 2020–2026: chỉ lệnh ngược xu hướng → swing 272 lệnh −52.8R, scalp 354 lệnh −0.8R (thắng TB
+  +1.8–2.0R, không cao hơn lệnh thuận). Nhóm dương ở cả 2020–23 lẫn 2024–26: giá đã lấy lại EMA50 H4 theo chiều lệnh.
+  Gộp `with_reclaim`: swing +221.3R → +237.1R (năm lỗ 2 → 1, DD 13.2 → 16.0R); bỏ chặn vĩ mô thì +119.1R;
+  scalp +73.1R → +106.6R (năm lỗ 3 → 2, DD 12.2 → 18.7R). Quy tắc chọn sau khi đã xem cả hai giai đoạn → cần forward test.
+- Nghiên cứu đảo chiều tại vùng S/R mạnh W1/D1 (không áp dụng): `playbook/sr_reversal.py`, trigger `sr_reversal`
+  (chạm vùng → xác nhận `rejection` pin/engulfing | `sweep` quét cạnh xa rồi đóng lại | `choch` phá swing gần nhất;
+  SL ngoài cực trị/vùng). Từng năm 2015–2026, gồng theo khung vào lệnh: H4 rejection 472 lệnh +68.7R (5/12 năm lỗ),
+  H4 choch 154 lệnh +63.5R, H4 sweep +1.6R, H1 rejection −6.9R, H1 sweep +28.4R, H1 choch −45.4R. Tách theo xu hướng
+  H4: lãi đến từ lệnh THUẬN xu hướng (hồi về vùng rồi bật); lệnh ngược xu hướng (đảo chiều thật) 2021–2026 đều âm
+  (rejection −12.2R, choch −8.1R, sweep H1 −5.4R). Ứng viên: H4 rejection thuận xu hướng + giá trên EMA50:
+  2015–2020 101 lệnh +0.61R, 2021–2026 58 lệnh +0.69R (lệnh lớn nhất +43R).
+- Gộp "hồi vùng W1/D1 + nến từ chối H4" vào bot swing (không áp dụng; thêm `trend_filter.mode: with_fast`).
+  Từng năm 2020–2026: gốc 281 lệnh +221.3R DD 13.2R | gộp 313 lệnh +230.3R DD 16.7R (lệnh hồi vùng 39 lệnh +15.4R;
+  2022 −12 → −17R, 2023 −13 → −4R) | gộp + mọi lệnh trên EMA50 +210.0R | gốc + EMA50 +202.4R | chỉ hồi vùng qua đủ lọc
+  31 lệnh +19.1R (lọc kinh nghiệm chặn 41/83). Cải thiện nhỏ, DD tăng → không bật.
+
+## 2026-11-30 — Bot live: giờ tham chiếu theo tick server
+- Sửa lỗi: đồng hồ máy chạy nhanh hơn server ~90 giây nên lúc 06:00 UTC bot đọc nến M15 05:45 khi nó chưa đóng
+  (giá đóng 3659.24 thay vì 3662.94), sinh 2 tín hiệu giả (neckline_break H2, triangle_break H1). Dữ liệu đã đóng
+  không có 2 tín hiệu này. May là MT5 tắt AutoTrading nên không có lệnh nào được mở.
+- Bot ONE dùng giờ của tick mới nhất trên server (`MT5Source.server_now`) để lọc nến đã đóng và hẹn chu kỳ. Không có
+  tick, hoặc tick lệch quá `bot_common.clock.max_skew_seconds` (thị trường nghỉ, mất kết nối) thì dùng đồng hồ máy;
+  đồng hồ máy lệch quá `warn_skew_seconds` thì ghi cảnh báo vào log. Quy tắc vào/ra lệnh không đổi → không cần chạy lại backtest.

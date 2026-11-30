@@ -46,3 +46,14 @@ def test_expiry_respects_exit_at():
     c = check(o, _paper(o), 102.0, T + pd.Timedelta(hours=6), LC)
     assert c.reason == "late_too_old"
     assert c.expires == T + pd.Timedelta(hours=5)
+
+
+def test_trend_modes_reclaim_allows_counter_trend_only_above_fast_ema():
+    from playbook.methods_unified import _aligned
+
+    trend = pd.DataFrame({"close_time": [T], "trend": [-1], "fast_side": [1]})   # xu hướng giảm, giá trên EMA50
+    buy = Order("x:flag@H1:1:BUY", T + pd.Timedelta(hours=1), Direction.BUY, "market", sl_dist=1.0)
+    sell = Order("x:flag@H1:1:SELL", T + pd.Timedelta(hours=1), Direction.SELL, "market", sl_dist=1.0)
+    assert _aligned([buy, sell], trend, "with") == [sell]
+    assert _aligned([buy, sell], trend, "with_reclaim") == [buy, sell]
+    assert _aligned([buy, sell], trend.assign(fast_side=-1), "with_reclaim") == [sell]

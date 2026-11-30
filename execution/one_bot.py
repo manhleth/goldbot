@@ -69,6 +69,7 @@ class OneBot:
         self._stop_file = root / cfg["live"]["stop_file"]
         self._shutdown = bot_shutdown_file(root, name)
         self._late_file = bot_late_file(root, name)
+        self._skew_warned = False
         self._charts = Path(self.bc["journal"]).parent / "charts" / f"live_{name}"
         p = {**self._pb["common"], **self._pb["methods"][self.bc["method"]]}
         self._share = float(p.get("capital_share", 1.0))
@@ -111,10 +112,10 @@ class OneBot:
         while True:
             try:
                 self._ensure()
-                self.cycle(pd.Timestamp.now(tz="UTC"))
+                self.cycle(self._now())
                 self._journal.set_kv("heartbeat", pd.Timestamp.now(tz="UTC").isoformat())
                 failures = 0
-                wait = seconds_until_next_close(pd.Timestamp.now(tz="UTC"), self.bc["base_tf"],
+                wait = seconds_until_next_close(self._now(), self.bc["base_tf"],
                                                 self.bc["poll_delay_seconds"])
             except DemoAccountRequired:
                 raise
@@ -127,6 +128,20 @@ class OneBot:
                 self._shutdown.unlink(missing_ok=True)
                 log.info("[%s] Dừng theo yêu cầu (lệnh đang mở vẫn giữ SL trên MT5).", self.name)
                 return
+
+    def _now(self) -> pd.Timestamp:
+        """Giờ tham chiếu theo tick server (data/mt5_source.server_now); cảnh báo một lần nếu đồng hồ máy lệch."""
+        local = pd.Timestamp.now(tz="UTC")
+        if self._source is None:
+            return local
+        clock = self.bc["clock"]
+        now = self._source.server_now(local, pd.Timedelta(seconds=clock["max_skew_seconds"]))
+        skew = (local - now).total_seconds()
+        if abs(skew) > clock["warn_skew_seconds"] and not self._skew_warned:
+            log.warning("[%s] Đồng hồ máy lệch giờ tick server %+.0f giây — bot dùng giờ server; nên đồng bộ giờ "
+                        "Windows", self.name, skew)
+            self._skew_warned = True
+        return now
 
     def _sleep(self, seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -287,7 +302,7 @@ class OneBot:
         self._late_file.unlink(missing_ok=True)
         key = req.get("key")
         try:
-            reason = self._enter_late(key, pd.Timestamp.now(tz="UTC"))
+            reason = self._enter_late(key, self._now())
         except Exception:  # noqa: BLE001 — báo lỗi về web, giữ bot sống
             log.exception("[%s] Lỗi vào lệnh trễ %s", self.name, key)
             reason = "late_error"
