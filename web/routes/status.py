@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+import uuid
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +13,7 @@ from pydantic import BaseModel
 from execution import bot_settings
 from risk.sizing import capped_risk
 from execution.live import shutdown_file
-from execution.one_bot import bot_shutdown_file
+from execution.one_bot import bot_late_file, bot_shutdown_file
 from news.calendar import build_calendar
 from web.services.analysis import ts
 from web.state import AppState, get_state
@@ -77,6 +79,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
                             "ORDER BY time DESC LIMIT 1")
         open_legs = journal.rows("SELECT COUNT(*) AS n FROM live_legs WHERE status = 'open'")[0]["n"]
         heartbeat, experience = journal.get_kv("heartbeat"), journal.get_kv("experience")
+        late = journal.get_kv("late_candidates")
         initial = journal.get_kv("live_initial_equity")
         share = float(journal.get_kv("capital_share") or 1.0)
         capital = bot_settings.capital(journal, share, float(initial or 0.0))
@@ -105,7 +108,43 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         "last_signal": last[0] if last else None, "initial_equity": float(initial) * share if initial else None,
         "capital_share": share,
         "experience": json.loads(experience) if experience else {},
+        "late": _late_items(late, now),
     }
+
+
+def _late_items(raw: str | None, now: pd.Timestamp) -> list[dict]:
+    """Tín hiệu bị lỡ còn hiệu lực theo lần kiểm tra gần nhất của bot (bỏ cái đã hết hạn)."""
+    data = json.loads(raw) if raw else {}
+    return [{**item, "checked_at": data.get("checked_at")} for item in data.get("items", [])
+            if pd.Timestamp(item["expires"]) > now]
+
+
+class LateRequest(BaseModel):
+    key: str
+
+
+@router.post("/bots/{name}/late")
+def late_entry(name: str, body: LateRequest, state: AppState = Depends(get_state)) -> dict:
+    """Nhờ bot vào lệnh trễ một tín hiệu bị lỡ. Web không đặt lệnh: chỉ ghi file yêu cầu, bot kiểm tra lại với giá
+    hiện tại rồi mới vào; chờ bot trả kết quả."""
+    proc = _managed(state, name)
+    if not proc.is_running():
+        raise HTTPException(409, "Bot đang dừng — bấm Chạy trước")
+    req_id = uuid.uuid4().hex
+    path = bot_late_file(state.root, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"id": req_id, "key": body.key}), encoding="utf-8")
+    log.info("Yêu cầu vào lệnh trễ %s: %s", name, body.key)
+    deadline = time.monotonic() + state.cfg["bot_common"]["late_entry"]["request_timeout_seconds"]
+    while time.monotonic() < deadline:
+        with state.journal(f"bot:{name}") as journal:
+            raw = journal.get_kv("late_result")
+        result = json.loads(raw) if raw else {}
+        if result.get("id") == req_id:
+            return result
+        time.sleep(0.5)
+    path.unlink(missing_ok=True)
+    raise HTTPException(504, "Bot chưa phản hồi (có thể đang bận) — thử lại sau ít phút")
 
 
 class BotSettings(BaseModel):

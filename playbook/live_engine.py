@@ -6,13 +6,16 @@ tính từ cùng chuỗi swing như backtest.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 from core.types import Direction
+from playbook import late_entry
 from playbook.bias import apply_bias, load_bias
+from playbook.late_entry import LateCheck
 from playbook.common import MarketData
 from playbook.learning import Experience, gate, paper_trade
 from playbook.orders import Order
@@ -52,13 +55,16 @@ class OneEngine:
         return apply_variant(orders, self.variant, self.variant_name)
 
     # ---------- kinh nghiệm ----------
-    def refresh_experience(self, data: MarketData, bars: Bars, now: pd.Timestamp) -> dict[str, tuple[int, float]]:
-        """Trade nháp mọi tín hiệu trong lịch sử đang có (cùng bộ mô phỏng với backtest)."""
+    def simulator(self, data: MarketData, bars: Bars) -> OrderSimulator:
+        """Bộ mô phỏng lệnh như backtest (cùng chuỗi dời SL) trên dữ liệu đang có."""
         trails = {f"{self.variant_name}@{tf}": build_trail(data, bars, {**self.variant["trail"], "tf": tf})
                   for tf in trail_tfs(self.variant, data)} or None
-        sim = OrderSimulator(bars, self._spec, self.p["risk_per_trade_money"],
-                             self._cfg["backtest"]["slippage_points"], [], trails)
-        self._experience = paper_trade(self._signals(data, None), sim)
+        return OrderSimulator(bars, self._spec, self.p["risk_per_trade_money"],
+                              self._cfg["backtest"]["slippage_points"], [], trails)
+
+    def refresh_experience(self, data: MarketData, bars: Bars, now: pd.Timestamp) -> dict[str, tuple[int, float]]:
+        """Trade nháp mọi tín hiệu trong lịch sử đang có (cùng bộ mô phỏng với backtest)."""
+        self._experience = paper_trade(self._signals(data, None), self.simulator(data, bars))
         self.experience_at = now
         return self._experience.summary()
 
@@ -82,6 +88,20 @@ class OneEngine:
             orders, gated = gate(orders, self._experience, self.p["learning"])
             dropped += gated
         return [Decision(o, None) for o in orders] + [Decision(o.order, o.reason) for o in dropped]
+
+    def late_checks(self, data: MarketData, bars: Bars, now: pd.Timestamp, before: pd.Timestamp, taken: set[str],
+                    price: Callable[[Direction], float], lc: dict) -> list[LateCheck]:
+        """Tín hiệu qua bộ lọc, hình thành trong `max_age_hours` gần nhất nhưng trước `before` (bot không tự vào),
+        chưa có lệnh (`taken`) → kiểm tra còn vào trễ được không."""
+        since = now - pd.Timedelta(hours=lc["max_age_hours"])
+        orders = [x.order for x in self.decide(data, since)
+                  if x.reject is None and x.order.time < before and x.order.key not in taken]
+        if not orders:
+            return []
+        sim = self.simulator(data, bars)
+        # kết quả R không phụ thuộc khối lượng: mô phỏng với rủi ro lớn để không bị loại vì lot nhỏ hơn tối thiểu
+        risk = self.p["risk_per_trade_money"] * lc.get("paper_risk_multiplier", 1000)
+        return [late_entry.check(o, sim.run(o, risk), price(o.direction), now, lc) for o in orders]
 
     def experience_summary(self) -> dict[str, tuple[int, float]]:
         return self._experience.summary() if self._experience is not None else {}

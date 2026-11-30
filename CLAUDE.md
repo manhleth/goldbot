@@ -269,6 +269,8 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - Bot live mới: `python main.py bot --name swing|day [--dry-run]` (`execution/one_bot.py` + `playbook/live_engine.py`).
   Bot cũ (`main.py live`, range_breakout) không còn dùng. Mỗi bot magic + journal riêng (`bots` trong config.yaml).
 - Live phải loại nến khung lớn chưa đóng (`build_market(..., now)`), quét mẫu hình tăng dần (`scan_since`).
+- Tín hiệu bị lỡ không tự đuổi (`stale_signal`); vào trễ chỉ qua nút bấm trên thẻ bot, bot tự kiểm tra lại hiệu lực
+  (`playbook/late_entry.py`, `bot_common.late_entry`, file yêu cầu `run/bot_<tên>.late.json`).
 
 ## 18. Vẽ tay + nhận xét lệnh
 

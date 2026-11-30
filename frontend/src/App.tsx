@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ConfigPanel } from "./components/bottom/ConfigPanel";
 import { LogsPanel } from "./components/bottom/LogsPanel";
-import { SignalsPanel } from "./components/bottom/SignalsPanel";
+import { BacktestPanel } from "./components/bottom/BacktestPanel";
 import { NavRail } from "./components/layout/NavRail";
 import { Panel } from "./components/layout/Panel";
 import { TopBar } from "./components/layout/TopBar";
@@ -15,9 +15,9 @@ const PAGES: Record<Page, () => ReactNode> = {
   overview: () => <OverviewPage />,
   chart: () => <ChartPage />,
   trades: () => <Panel title="Lịch sử lệnh"><TradesTable /></Panel>,
-  signals: () => <Panel title="Tín hiệu"><SignalsPanel /></Panel>,
+  signals: () => <StatsPage />,  // trang cũ (giá trị đã lưu trong trình duyệt) → tín hiệu nằm dưới Thống kê
   stats: () => <StatsPage />,
-  backtest: () => <StatsPage />,  // trang cũ (giá trị đã lưu trong trình duyệt) → gộp vào Thống kê
+  backtest: () => <Panel title="Backtest"><BacktestPanel /></Panel>,
   config: () => <Panel title="Cấu hình"><ConfigPanel /></Panel>,
   logs: () => <Panel title="Nhật ký"><LogsPanel /></Panel>,
 };

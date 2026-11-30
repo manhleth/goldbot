@@ -14,6 +14,26 @@ def _when(seconds: int) -> str:
     return f"{pd.Timestamp(seconds, unit='s', tz='UTC'):%Y-%m-%d %H:%M}"
 
 
+LEVEL_NAME = {"entry": "Vào", "sl": "SL", "tp": "TP"}
+
+
+def _levels(shapes: list[dict]) -> dict[str, float]:
+    return {s["tag"]: s["points"][0]["p"] for s in shapes if s.get("kind") == "level" and s.get("tag")}
+
+
+def _levels_line(shapes: list[dict], snap: dict) -> str | None:
+    """Mức vào / SL / TP người dùng đặt, R:R của họ, so với bot."""
+    lv = _levels(shapes)
+    if not lv:
+        return None
+    parts = [f"{LEVEL_NAME[k]} {v:.2f}" for k, v in lv.items() if k in LEVEL_NAME]
+    e, sl, tp = lv.get("entry"), lv.get("sl"), lv.get("tp")
+    if None not in (e, sl, tp) and e != sl:
+        parts.append(f"R:R {abs(tp - e) / abs(e - sl):.2f}")
+    bot = f" (bot: vào {snap.get('entry')}, SL {snap.get('sl')})" if snap.get("entry") is not None else ""
+    return "Bạn đặt: " + ", ".join(parts) + bot
+
+
 def _shape_line(shape: dict, roles: dict[str, str]) -> str:
     pts = " → ".join(f"{_when(p['t'])} @ {p['p']:.2f}" for p in shape["points"])
     return f"{roles.get(shape['role'], shape['role'])} · {shape['kind']}: {pts}"
@@ -58,6 +78,9 @@ def build(rows: list[dict], cfg: dict) -> str:
             out.append(f"- Ghi chú: {r['note']}")
         if snap.get("entry") is not None:
             out.append(f"- Vào {snap['entry']} · SL {snap.get('sl')} · TP {snap.get('tp')} · thoát: {snap.get('exit_reason')}")
-        out += [f"- Nét vẽ: {_shape_line(s, roles)}" for s in r["shapes"] or []]
+        levels = _levels_line(r["shapes"] or [], snap)
+        if levels:
+            out.append(f"- {levels}")
+        out += [f"- Nét vẽ: {_shape_line(s, roles)}" for s in r["shapes"] or [] if s.get("kind") != "level"]
         out.append("")
     return "\n".join(out)

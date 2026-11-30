@@ -65,3 +65,26 @@ def test_review_report_counts_errors_and_lists_shapes():
     text = build(rows, cfg)
     assert "- Vào sai biên: 1" in text and "-1.00R trên 1 lệnh" in text
     assert "Sai · trend: 1970-01-01 00:00 @ 1.00 → 1970-01-01 01:00 @ 2.00" in text and "nên sell biên trên" in text
+
+
+def test_signal_chart_uses_entry_and_sl_of_its_trade(tmp_path):
+    with Journal(tmp_path / "j.db") as j:
+        j.insert("signals", [{"run_id": "r1", "time": "2026-11-25T12:00:00+00:00", "setup": "flag", "direction": "SELL",
+                              "setup_key": "k1", "accepted": 1, "meta": json.dumps({"tf": "H1"})}])
+        j.insert("trades", [{"run_id": "r1", "setup_key": "k1", "setup": "flag", "direction": "SELL",
+                             "entry_time": "2026-11-25T12:00:00+00:00", "exit_time": "2026-11-25T12:30:00+00:00",
+                             "entry": 3490.64, "sl": 3520.81, "volume": 1.0, "r_multiple": -1.0}])
+        item = load_item(j, "signal", 1, None)
+    assert item["entry"] == 3490.64 and item["sl"] == 3520.81 and item["r"] == -1.0 and item["exit_time"]
+
+
+def test_review_report_shows_user_entry_sl_tp_and_rr_against_bot():
+    from stats.review_report import build
+    cfg = {"verdicts": [], "roles": [], "error_tags": []}
+    lv = lambda tag, p: {"kind": "level", "role": "note", "tag": tag, "points": [{"t": 0, "p": p}]}
+    rows = [{"scope": "setup:backtest:k1", "verdict": None, "errors": [], "note": None,
+             "snapshot": {"setup_key": "k1", "entry": 3490.64, "sl": 3520.81},
+             "shapes": [lv("entry", 3530.0), lv("sl", 3545.0), lv("tp", 3450.0)]}]
+    text = build(rows, cfg)
+    assert "Bạn đặt: Vào 3530.00, SL 3545.00, TP 3450.00, R:R 5.33 (bot: vào 3490.64, SL 3520.81)" in text
+    assert "Nét vẽ" not in text   # mức vào/SL/TP không lặp lại ở danh sách nét

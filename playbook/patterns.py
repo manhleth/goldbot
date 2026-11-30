@@ -9,6 +9,8 @@ Tại nến k, mẫu hình dựng từ dữ liệu tới nến k-1 (swing đã x
 Chọn cạnh (`edge_pick`): newest = đường có điểm neo thứ hai mới nhất (mặc định); touches = nhiều điểm chạm nhất
 (hoà thì dài hơn); longest = dài nhất (hoà thì nhiều chạm hơn). Râu swing được vượt cạnh tới `pierce_atr` × ATR
 (mặc định = `zone_atr`) — trendline có thể cắt qua râu; nến đóng cửa vượt cạnh thì đường vẫn bị loại.
+`channel_break: against_slope` (tuỳ chọn): chỉ nhận phá kênh ngược chiều dốc của kênh (kênh giảm phá lên, kênh tăng
+phá xuống); phá cùng chiều dốc thường là cú tăng tốc cuối nhịp, dễ bị quét ngược.
 `edge_pick` dạng danh sách (vd [{pick: touches, pierce_atr: 1.0}, newest]): quét theo từng cách rồi gộp; cùng nến
 cùng chiều thì giữ tín hiệu của cách đứng trước.
 """
@@ -156,6 +158,9 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                         seen.add((pattern, d))
                         flag = pole_dir == d and pole_len >= p["pole_height_ratio"] * height
                         kind = "flag" if flag else f"{shape}_break"
+                        with_slope = (upper.slope + lower.slope) * d > 0
+                        if kind == "channel_break" and p.get("channel_break") == "against_slope" and with_slope:
+                            continue  # kênh bị phá cùng chiều dốc (kênh giảm phá xuống / kênh tăng phá lên): bỏ
                         target = edge_value + d * (pole_len if flag else height)
                         out.append(Signal(k, d, kind, edge_value, target,
                                           f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",

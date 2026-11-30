@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ActionIcon, Badge, Button, Group, NumberInput, Popover, Progress, Stack, Text, Tooltip } from "@mantine/core";
-import { IconAdjustments, IconPlayerPlay, IconPlayerStop } from "@tabler/icons-react";
+import { IconAdjustments, IconClockPlay, IconPlayerPlay, IconPlayerStop } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { actions, useAction } from "../../api/hooks";
-import type { BotSummary, RiskCaps } from "../../api/types";
+import type { BotSummary, LateSignal, RiskCaps } from "../../api/types";
 import { RiskCapsInput } from "../common/RiskCapsInput";
-import { isoLocal, signed, signedMoney } from "../../lib/format";
+import { fmt, isoLocal, signed, signedMoney } from "../../lib/format";
 import { BOT_LABEL, REJECT_LABEL, kindLabel, label } from "../../lib/labels";
 import { DirBadge } from "../common/badges";
 
@@ -181,6 +182,51 @@ function RiskLine({ bot }: { bot: BotSummary }) {
   );
 }
 
+/** Một tín hiệu bị lỡ: bấm "Vào lệnh" → xác nhận → bot kiểm tra lại với giá hiện tại rồi mới vào. */
+function LateRow({ bot, item }: { bot: BotSummary; item: LateSignal }) {
+  const qc = useQueryClient();
+  const [opened, setOpened] = useState(false);
+  const enter = useMutation({
+    mutationFn: actions.lateEntry,
+    onSuccess: (r) => {
+      setOpened(false);
+      notifications.show(r.ok ? { color: "teal", message: `Đã vào lệnh trễ ${kindLabel(item.key)}` }
+        : { color: "orange", title: "Không vào lệnh", message: label(REJECT_LABEL, r.reason ?? "") });
+      ["bots", "positions", "status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    },
+    onError: (err: Error) => notifications.show({ color: "red", title: "Lỗi", message: err.message }),
+  });
+  const chase = item.chase_r ?? 0;
+  return (
+    <Group gap={6} wrap="nowrap">
+      <DirBadge dir={item.direction} size="xs" />
+      <Tooltip multiline w={320} label={item.reasons.join(" · ") || kindLabel(item.key)}>
+        <Text size="xs" truncate style={{ flex: 1 }}>{kindLabel(item.key)} · {isoLocal(item.time)}</Text>
+      </Tooltip>
+      <Popover opened={opened} onChange={setOpened} position="bottom-end" shadow="md" withArrow>
+        <Popover.Target>
+          <Button size="compact-xs" variant="light" leftSection={<IconClockPlay size={12} />} onClick={() => setOpened((o) => !o)}>
+            Vào lệnh
+          </Button>
+        </Popover.Target>
+        <Popover.Dropdown>
+          <Stack gap={6} w={300}>
+            <Text size="sm" fw={600}>Vào trễ {item.direction} {kindLabel(item.key)}?</Text>
+            <Text size="xs">Giá vào gốc {fmt(item.ref_entry)} → hiện {fmt(item.price)}{" "}
+              (<b className={chase > 0 ? "down" : "up"}>{chase > 0 ? "kém hơn" : "tốt hơn"} {Math.abs(chase).toFixed(2)}R</b>)</Text>
+            <Text size="xs">SL gốc {fmt(item.sl)} · lot tính lại theo SL để rủi ro tiền không đổi</Text>
+            <Text size="xs" c="dimmed">Hết hạn {isoLocal(item.expires)} · giá kiểm tra lúc {isoLocal(item.checked_at)};
+              bot kiểm tra lại với giá mới nhất trước khi vào.</Text>
+            <Button size="xs" color="blue" loading={enter.isPending} onClick={() => enter.mutate({ name: bot.name, key: item.key })}>
+              Xác nhận vào lệnh
+            </Button>
+          </Stack>
+        </Popover.Dropdown>
+      </Popover>
+    </Group>
+  );
+}
+
 export function BotCard({ bot }: { bot: BotSummary }) {
   const name = label(BOT_LABEL, bot.name);
   const start = useAction(actions.startNamedBot, { success: () => `Đã khởi động ${name}`, invalidate: [["bots"], ["status"]] });
@@ -238,6 +284,15 @@ export function BotCard({ bot }: { bot: BotSummary }) {
           </Group>
         ) : <Text size="xs" c="dimmed">Chưa có tín hiệu</Text>}
       </Stack>
+
+      {bot.late.length > 0 && (
+        <Stack gap={4}>
+          <Tooltip multiline w={340} label="Tín hiệu qua bộ lọc nhưng bot chưa vào (máy/bot tắt, đủ lệnh…) và vẫn còn hiệu lực: lệnh nháp còn mở, giá chưa qua SL, chưa chạy quá xa.">
+            <Text size="xs" c="dimmed" fw={600}>TÍN HIỆU BỊ LỠ — CÒN VÀO ĐƯỢC</Text>
+          </Tooltip>
+          {bot.late.map((item) => <LateRow key={item.key} bot={bot} item={item} />)}
+        </Stack>
+      )}
 
       <Stack gap={4}>
         <Text size="xs" c="dimmed" fw={600}>KINH NGHIỆM (TRADE NHÁP)</Text>

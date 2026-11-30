@@ -1,9 +1,9 @@
-import { ActionIcon, ColorSwatch, Group, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, ColorSwatch, Group, Tooltip } from "@mantine/core";
 import {
   IconArrowBackUp, IconArrowForwardUp, IconEraser, IconLine, IconMinus, IconPointer, IconRectangle, IconTrash,
 } from "@tabler/icons-react";
 import type { ReviewOption } from "../../api/types";
-import type { Tool } from "../../lib/drawing";
+import { LEVELS, type LevelTag, type Tool } from "../../lib/drawing";
 import type { ShapeEditor } from "../../state/shapeEditor";
 
 const TOOLS: { tool: Tool; label: string; icon: typeof IconLine }[] = [
@@ -27,8 +27,14 @@ function Btn({ label, onClick, disabled, active, children }: {
   );
 }
 
-/** Công cụ vẽ, hoàn tác/làm lại, màu nét (đang chọn nét thì đổi màu nét đó), xoá hết. */
-export function DrawToolbar({ editor, roles }: { editor: ShapeEditor; roles: ReviewOption[] }) {
+const LEVEL_HINT: Record<LevelTag, string> = {
+  entry: "Điểm vào lệnh bạn chọn: click vào nến + giá muốn vào",
+  sl: "SL bạn chọn: click mức giá cắt lỗ",
+  tp: "TP bạn chọn: click mức giá chốt lời (hiện R:R khi có đủ Vào + SL)",
+};
+
+/** Công cụ vẽ, đặt điểm vào / SL / TP (tuỳ chọn `levels`), hoàn tác/làm lại, màu nét, xoá hết. */
+export function DrawToolbar({ editor, roles, levels = false }: { editor: ShapeEditor; roles: ReviewOption[]; levels?: boolean }) {
   const count = editor.shapes.length;
   const activeRole = editor.shapes.find((s) => s.id === editor.selected)?.role ?? editor.role;
   return (
@@ -37,6 +43,15 @@ export function DrawToolbar({ editor, roles }: { editor: ShapeEditor; roles: Rev
         <Btn key={tool} label={label} active={editor.tool === tool} onClick={() => editor.setTool(tool)}>
           <Icon size={15} />
         </Btn>
+      ))}
+      {levels && <div className="draw-sep" />}
+      {levels && (Object.keys(LEVELS) as LevelTag[]).map((tag) => (
+        <Tooltip key={tag} label={LEVEL_HINT[tag]} withArrow>
+          <Button size="compact-xs" variant={editor.tool === tag ? "filled" : "light"} color={editor.tool === tag ? "blue" : "gray"}
+            onClick={() => editor.setTool(tag)} style={{ color: editor.tool === tag ? undefined : LEVELS[tag].color }}>
+            {LEVELS[tag].name}
+          </Button>
+        </Tooltip>
       ))}
       <div className="draw-sep" />
       <Btn label="Hoàn tác (Ctrl+Z)" disabled={!editor.canUndo} onClick={editor.undo}><IconArrowBackUp size={15} /></Btn>

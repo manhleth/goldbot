@@ -5,7 +5,10 @@ Chu kỳ (mỗi khi nến khung gốc đóng):
 2. làm mới kinh nghiệm (trade nháp lịch sử) theo chu kỳ `experience_refresh_hours`;
 3. đồng bộ lệnh đã đóng → journal trades (+ chart lý do có điểm thoát);
 4. quản lý lệnh mở: đóng lệnh trong ngày khi tới giờ, dời SL theo đỉnh/đáy khung mẫu hình (chỉ siết);
-5. tín hiệu mới → lọc (hướng channel, kinh nghiệm, số lệnh, STOP) → lệnh market có SL, ghi lý do + chart.
+5. tín hiệu mới → lọc (hướng channel, kinh nghiệm, số lệnh, STOP) → lệnh market có SL, ghi lý do + chart;
+6. tín hiệu bị lỡ còn hiệu lực (playbook/late_entry.py) → kv `late_candidates`; người dùng bấm "Vào lệnh" trên web →
+   web ghi file yêu cầu `run/bot_<tên>.late.json` → bot kiểm tra lại ngay với giá hiện tại rồi mới vào, trả kết quả
+   vào kv `late_result`.
 Mọi lệnh đi qua MT5Broker._send → kiểm tra tài khoản DEMO trước mỗi lệnh.
 """
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import replace
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -28,6 +32,7 @@ from execution import bot_settings
 from execution.mt5_broker import BrokerError, DemoAccountRequired, MT5Broker
 from journal.db import Journal
 from playbook import chart_svg
+from playbook.late_entry import LateCheck
 from playbook.live_engine import Decision, OneEngine
 from playbook.runner import load_playbook, signal_row
 from playbook.simulator import Outcome
@@ -39,6 +44,11 @@ log = logging.getLogger(__name__)
 
 def bot_shutdown_file(root: Path, name: str) -> Path:
     return root / "run" / f"bot_{name}.shutdown"
+
+
+def bot_late_file(root: Path, name: str) -> Path:
+    """Yêu cầu vào lệnh trễ từ web: {"id": ..., "key": setup_key}."""
+    return root / "run" / f"bot_{name}.late.json"
 
 
 class OneBot:
@@ -58,6 +68,7 @@ class OneBot:
         self._base: pd.DataFrame | None = None
         self._stop_file = root / cfg["live"]["stop_file"]
         self._shutdown = bot_shutdown_file(root, name)
+        self._late_file = bot_late_file(root, name)
         self._charts = Path(self.bc["journal"]).parent / "charts" / f"live_{name}"
         p = {**self._pb["common"], **self._pb["methods"][self.bc["method"]]}
         self._share = float(p.get("capital_share", 1.0))
@@ -122,6 +133,8 @@ class OneBot:
         while time.monotonic() < deadline:
             if self._shutdown.exists():
                 return True
+            if self._late_file.exists():
+                self._late_request()
             time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
         return self._shutdown.exists()
 
@@ -143,6 +156,7 @@ class OneBot:
         self._sync(data)
         self._manage(data, bars, now)
         self._enter(data, t, now)
+        self._publish_late(self._late_checks(data, bars, now))
         self._store.set_last_bar(t.isoformat())
 
     # ---------- đồng bộ lệnh đã đóng ----------
@@ -222,11 +236,17 @@ class OneBot:
             self._journal.set_kv("last_signal_time", (t - step).isoformat())
 
     def _block_reason(self, decision: Decision, t: pd.Timestamp, step: pd.Timedelta) -> str | None:
-        p = self._engine.p
         if self._stop_file.exists():
             return "stop_file"
         if decision.order.time < t - step:
-            return "stale_signal"  # tín hiệu cũ (vd bot vừa khởi động) → không đuổi theo
+            return "stale_signal"  # tín hiệu cũ (vd bot vừa khởi động) → không tự đuổi theo; vào trễ bằng nút bấm
+        return self._limit_reason(t)
+
+    def _limit_reason(self, t: pd.Timestamp) -> str | None:
+        """Giới hạn chung cho mọi lệnh mới: kill switch, số lệnh mở, số lệnh trong ngày."""
+        p = self._engine.p
+        if self._stop_file.exists():
+            return "stop_file"
         if len(self._broker.positions()) >= p["max_positions"]:
             return "max_open_trades"
         if p.get("max_per_day"):
@@ -235,6 +255,70 @@ class OneBot:
                       if trading_date(pd.Timestamp(leg["opened_at"]), self._cfg["sessions"]) == today]
             if len(opened) >= p["max_per_day"]:
                 return "max_trades_per_day"
+        return None
+
+    # ---------- vào lệnh trễ (bấm tay trên web) ----------
+    def _late_rules(self) -> dict | None:
+        lc = self.bc.get("late_entry")
+        return lc if lc and lc.get("enabled") else None
+
+    def _late_checks(self, data, bars, now: pd.Timestamp) -> list[LateCheck]:
+        lc = self._late_rules()
+        if lc is None:
+            return []
+        step = self._base["close_time"].iat[-1] - self._base["time"].iat[-1]
+        before = self._base["close_time"].iat[-1] - step  # tín hiệu từ mốc này bot tự xử lý trong chu kỳ
+        taken = {r["setup_key"] for r in self._journal.rows("SELECT setup_key FROM live_legs")}
+        bid, ask = self._broker.quote()
+        return self._engine.late_checks(data, bars, now, before, taken,
+                                        lambda d: ask if d == Direction.BUY else bid, lc)
+
+    def _publish_late(self, checks: list[LateCheck]) -> None:
+        valid = [c.as_dict() for c in checks if c.reason is None]
+        self._journal.set_kv("late_candidates", json.dumps(
+            {"checked_at": pd.Timestamp.now(tz="UTC").isoformat(), "items": valid}, ensure_ascii=False))
+
+    def _late_request(self) -> None:
+        """Xử lý yêu cầu vào lệnh trễ từ web, luôn trả kết quả (kể cả lỗi) để web không phải chờ hết giờ."""
+        try:
+            req = json.loads(self._late_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            req = {}
+        self._late_file.unlink(missing_ok=True)
+        key = req.get("key")
+        try:
+            reason = self._enter_late(key, pd.Timestamp.now(tz="UTC"))
+        except Exception:  # noqa: BLE001 — báo lỗi về web, giữ bot sống
+            log.exception("[%s] Lỗi vào lệnh trễ %s", self.name, key)
+            reason = "late_error"
+        self._journal.set_kv("late_result", json.dumps({"id": req.get("id"), "key": key, "ok": reason is None,
+                                                        "reason": reason}))
+        log.info("[%s] Vào lệnh trễ %s: %s", self.name, key, "ĐÃ VÀO" if reason is None else reason)
+
+    def _enter_late(self, key: str | None, now: pd.Timestamp) -> str | None:
+        """Kiểm tra lại với dữ liệu + giá mới nhất rồi vào lệnh; trả None nếu đã vào, ngược lại mã lý do."""
+        if self._late_rules() is None:
+            return "late_disabled"
+        self._ensure().ensure_demo()
+        base = self._refresh_base(now)
+        window = base[base["time"] >= now - pd.Timedelta(days=self.bc["signal_days"])].reset_index(drop=True)
+        data, bars = self._engine.market(window, self.bc["base_tf"], now)
+        checks = self._late_checks(data, bars, now)
+        self._publish_late(checks)
+        found = next((c for c in checks if c.order.key == key), None)
+        if found is None:
+            return "late_missing"
+        reason = found.reason or self._limit_reason(base["close_time"].iat[-1])
+        if reason:
+            return reason
+        note = f"Vào trễ bằng tay {now:%d/%m %H:%M} UTC, giá {found.price:.2f} (gốc {found.ref_entry:.2f})"
+        # SL tuyệt đối = mức SL gốc của tín hiệu → lot tính lại theo khoảng từ giá hiện tại
+        order = replace(found.order, sl=found.sl, reasons=(*found.order.reasons, note))
+        if not self._open(Decision(order, None), now, data):
+            return "order_failed"
+        self._journal.update("signals", "setup_key", key, {"accepted": 0, "reject_reason": "late_manual"})
+        self._journal.insert("signals", [signal_row(self._run_id, self.bc["method"], Outcome(order, "filled"))])
+        self._publish_late([c for c in checks if c.order.key != key])
         return None
 
     def _open(self, decision: Decision, now: pd.Timestamp, data) -> bool:

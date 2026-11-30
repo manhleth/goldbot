@@ -138,7 +138,34 @@ def signals(mode: str = "live", run: str | None = None, limit: int = 500, state:
     with _journal(state, mode) as journal:
         where, params = _run_filter(journal, mode, run)
         rows = journal.rows(f"SELECT * FROM signals{where} ORDER BY time DESC LIMIT ?", [*params, limit])
+        _attach_outcomes(journal, rows, state.gateway.positions() if is_live(mode) else {})
     return _clean(rows)
+
+
+def _attach_outcomes(journal, rows: list[dict], broker: dict) -> None:
+    """Kết quả của tín hiệu đã vào lệnh (nối theo run_id + setup_key): lệnh đã đóng → tổng R, lãi/lỗ, lý do thoát;
+    lệnh đang mở → lãi/lỗ thả nổi theo MT5. Ghi vào các khoá outcome_* của từng dòng."""
+    runs = sorted({r["run_id"] for r in rows if r.get("accepted") and r.get("setup_key")})
+    if not runs:
+        return
+    marks = ", ".join("?" * len(runs))
+    closed = {(t["run_id"], t["setup_key"]): t for t in journal.rows(
+        f"SELECT run_id, setup_key, SUM(r_multiple) AS r, SUM(pnl) AS pnl, MAX(exit_reason) AS exit_reason, "
+        f"MAX(exit_time) AS exit_time FROM trades WHERE run_id IN ({marks}) GROUP BY run_id, setup_key", runs)}
+    opened: dict[tuple, float] = {}
+    for leg in journal.rows(f"SELECT run_id, setup_key, ticket FROM live_legs WHERE status = 'open' AND run_id IN ({marks})",
+                            runs):
+        pos = broker.get(leg["ticket"])
+        key = (leg["run_id"], leg["setup_key"])
+        opened[key] = opened.get(key, 0.0) + (pos["profit"] + (pos.get("swap") or 0.0) if pos else 0.0)
+    for r in rows:
+        key = (r.get("run_id"), r.get("setup_key"))
+        if key in opened:
+            r.update(outcome_state="open", outcome_pnl=opened[key])
+        elif key in closed:
+            t = closed[key]
+            r.update(outcome_state="closed", outcome_r=t["r"], outcome_pnl=t["pnl"], outcome_exit=t["exit_reason"],
+                     outcome_exit_time=t["exit_time"])
 
 
 @router.get("/positions")

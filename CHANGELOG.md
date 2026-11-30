@@ -441,3 +441,22 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
 - Chart chính nạp nến cũ khi kéo sang trái (kiểu TradingView): `/api/candles/history?tf&before&bars` lấy từ MT5
   (`MT5Source.fetch_before`, copy_rates_from), hết dữ liệu thì đọc cache; mỗi lần 1.500 nến. EMA tính lại phía giao diện
   trên toàn bộ nến đã nạp. Đã thử H4 kéo về 2018; MT5 có M5 từ 2019, D1 từ 2011, W1 từ 2004.
+- Giao diện: danh sách tín hiệu chuyển xuống dưới trang Thống kê (cùng nguồn đang chọn, trang "Tín hiệu" riêng bỏ);
+  Backtest tách thành trang riêng, chạy xong tự mở Thống kê của lần chạy mới.
+- Danh sách tín hiệu hiện kết quả lệnh: đã đóng → R + lãi/lỗ + lý do thoát (nối trades theo run_id + setup_key),
+  đang mở → lãi/lỗ thả nổi theo MT5, bị bỏ → lý do; dòng tổng của các tín hiệu đang lọc. API `/api/signals` thêm outcome_*.
+- Sửa: chart "Vẽ & nhận xét" của tín hiệu đã vào lệnh không vẽ giá vào/SL (tín hiệu ONE không ghi các giá này) → lấy
+  từ lệnh khớp cùng setup_key, kèm điểm thoát và R.
+- Nghiên cứu (không áp dụng): siết kênh theo nhận xét lệnh "Phá kênh H1" 25/11. Từng năm 2020–2026:
+  scalp gốc 320 lệnh +73.1R | mỗi cạnh ≥3 chạm 70 lệnh −11.2R | chỉ phá ngược chiều dốc 286 lệnh +46.5R | cả hai −12.6R.
+  swing gốc 281 lệnh +221.3R (DD 13.2R) | ≥3 chạm 183 lệnh +138.8R (DD 10.1R) | ngược dốc 256 lệnh +218.2R (DD 13.2R) |
+  cả hai 175 lệnh +145.1R (DD 8.0R). Thêm tuỳ chọn `patterns.channel_break: against_slope` (mặc định tắt).
+- "Vẽ & nhận xét": nút Vào / SL / TP để đặt mức người dùng cho là đúng (mỗi loại một mức, đặt lại thì thay), hiện R:R;
+  `main.py reviews` in "Bạn đặt: Vào …, SL …, TP …, R:R … (bot: vào …, SL …)". Khoá nhận xét lệnh backtest bỏ run_id
+  (setup:<mode>:<setup_key>) để chạy lại backtest vẫn thấy nhận xét cũ.
+- **Vào lệnh trễ bằng nút bấm** (không đổi quy tắc tự vào lệnh): tín hiệu đã qua bộ lọc nhưng bot chưa vào (máy/bot tắt,
+  đủ lệnh…) được kiểm tra mỗi chu kỳ (`playbook/late_entry.py`): lệnh nháp cùng bộ mô phỏng backtest vẫn đang mở, chưa
+  quá `bot_common.late_entry.max_age_hours` (48h), giá chưa qua SL gốc, chưa chạy thuận quá `max_chase_r` (0.5R).
+  Thẻ bot hiện "Tín hiệu bị lỡ — còn vào được" + nút Vào lệnh → web ghi `run/bot_<tên>.late.json`, bot kiểm tra lại với
+  giá mới nhất rồi mới vào (SL gốc, lot tính lại để rủi ro tiền không đổi, lý do ghi "Vào trễ bằng tay"). Tín hiệu cũ
+  đổi lý do thành `late_manual`. Web vẫn không tự đặt lệnh.

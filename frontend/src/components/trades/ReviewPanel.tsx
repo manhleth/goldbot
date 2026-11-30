@@ -19,12 +19,11 @@ const EDGE_AFTER_BREAK = 6;  // cạnh mẫu hình kéo dài tới sau nến ph�
 /** Lệnh cần nhận xét + khóa lưu nét vẽ/nhận xét. */
 export interface ReviewRef extends ReviewItem { scope: string }
 
-/** Khóa nhận xét theo ý tưởng lệnh (setup_key): lệnh đang mở → đóng, và tín hiệu đã vào lệnh dùng chung một nhận xét.
- *  Backtest thêm run_id vì setup_key lặp lại giữa các lần chạy. Không có setup_key thì theo loại + id. */
+/** Khóa nhận xét theo ý tưởng lệnh (setup_key = phương pháp:loại@khung:thời điểm:chiều): lệnh đang mở → đóng, tín hiệu
+ *  đã vào lệnh, và cùng lệnh đó ở các lần backtest chạy lại đều dùng chung một nhận xét. Không có setup_key thì theo
+ *  loại + lần chạy + id. */
 export function reviewRef(item: ReviewItem, runId: string | null | undefined, setupKey: string | null | undefined): ReviewRef {
-  const live = item.mode === "live" || item.mode.startsWith("bot:");
-  const scope = setupKey ? `setup:${item.mode}:${live ? "" : `${runId ?? ""}:`}${setupKey}`
-    : `${item.kind}:${item.mode}:${runId ?? ""}:${item.key}`;
+  const scope = setupKey ? `setup:${item.mode}:${setupKey}` : `${item.kind}:${item.mode}:${runId ?? ""}:${item.key}`;
   return { ...item, scope };
 }
 
@@ -125,7 +124,7 @@ export function ReviewPanel({ review }: { review: ReviewRef }) {
   return (
     <Stack gap="sm">
       <Group justify="space-between" wrap="nowrap">
-        <DrawToolbar editor={editor} roles={options.roles} />
+        <DrawToolbar editor={editor} roles={options.roles} levels />
         <Text size="xs" c={annotation.state.kind === "error" ? "red" : "dimmed"}>{saveStateText(annotation.state)}</Text>
       </Group>
       {chart.data ? (
@@ -134,7 +133,7 @@ export function ReviewPanel({ review }: { review: ReviewRef }) {
         <Text size="sm" c="dimmed">{chart.error ? chart.error.message : "Đang tải nến…"}</Text>
       )}
       <Text size="xs" c="dimmed">
-        Trắng: trendline bot vẽ · {options.roles.map((r) => r.label).join(" / ")}: nét bạn vẽ · bấm chọn rồi kéo để sửa, Delete xoá, Ctrl+Z hoàn tác
+        Trắng: trendline bot vẽ · {options.roles.map((r) => r.label).join(" / ")}: nét bạn vẽ · Vào / SL / TP: mức bạn cho là đúng (đặt lại thì thay mức cũ) · kéo để sửa, Delete xoá, Ctrl+Z hoàn tác
       </Text>
       <Group gap="sm" align="center">
         <Text size="xs" c="dimmed" fw={600} w={90}>KẾT LUẬN</Text>

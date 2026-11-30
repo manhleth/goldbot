@@ -40,6 +40,15 @@ export const REJECT_LABEL: Record<string, string> = {
   no_channel_bias: "Không có nhận định channel",
   max_trades_per_day: "Đủ số lệnh trong ngày",
   stale_signal: "Tín hiệu cũ",
+  late_manual: "Đã vào trễ bằng tay",
+  late_not_filled: "Lệnh nháp không khớp",
+  late_closed: "Đã hết hiệu lực (chạm SL/TP hoặc hết giờ)",
+  late_too_old: "Quá hạn vào trễ",
+  late_sl_hit: "Giá đã qua SL",
+  late_chased: "Giá đã chạy quá xa, không đuổi",
+  late_missing: "Không còn trong danh sách vào trễ",
+  late_disabled: "Chưa bật vào lệnh trễ",
+  late_error: "Lỗi khi vào lệnh trễ (xem log bot)",
   stop_file: "Kill switch đang bật",
   order_failed: "Gửi lệnh thất bại",
   lot_too_small: "Lot nhỏ hơn mức tối thiểu",
@@ -72,5 +81,12 @@ export const RULE_LABEL: Record<string, string> = {
 };
 
 export const label = (map: Record<string, string>, key: string | null | undefined) => (key ? map[key] ?? key : "—");
+
+/** Lý do thoát lệnh (phần sau dấu ":" của exit_reason, vd "single:trail"). */
+export const EXIT_LABEL: Record<string, string> = {
+  sl: "Chạm SL", trail: "SL dời (chốt theo đỉnh/đáy)", tp: "Chạm TP", tp1: "Chạm TP1", time: "Đóng theo giờ",
+  end_of_data: "Hết dữ liệu backtest", invalidation: "Phá mốc vô hiệu", manual: "Đóng tay",
+};
+export const exitLabel = (reason: string | null | undefined) => label(EXIT_LABEL, reason?.split(":").pop());
 
 export const BOT_LABEL: Record<string, string> = { swing: "Bot swing", day: "Bot trong ngày", live: "Bot cũ" };

@@ -1,7 +1,7 @@
 import { Badge } from "@mantine/core";
 import type { SignalRow } from "../../api/types";
-import { fmt, isoLocal } from "../../lib/format";
-import { BOT_LABEL, REJECT_LABEL, SETUP_LABEL, kindLabel, label } from "../../lib/labels";
+import { fmt, isoLocal, signed, signedMoney } from "../../lib/format";
+import { BOT_LABEL, REJECT_LABEL, SETUP_LABEL, exitLabel, kindLabel, label } from "../../lib/labels";
 import { DirBadge } from "../common/badges";
 import { reasonsOf, contextOf, reviewRef, type TradeDetail } from "../trades/TradeDrawer";
 
@@ -19,6 +19,13 @@ export function signalDetail(s: SignalRow, mode: string, bot?: string): TradeDet
   if (s.entry != null) rows.push(["Giá đặt", fmt(s.entry)]);
   if (s.sl != null) rows.push(["SL", fmt(s.sl)]);
   if (s.tp1 != null) rows.push(["TP", fmt(s.tp1)]);
+  if (s.outcome_state === "closed") {
+    const r = s.outcome_r ?? 0;
+    rows.push(["Lãi/lỗ", <b className={r > 0 ? "up" : "down"}>{signed(r)}R · {signedMoney(s.outcome_pnl)}</b>]);
+    rows.push(["Thoát lệnh", `${exitLabel(s.outcome_exit)}${s.outcome_exit_time ? ` · ${isoLocal(s.outcome_exit_time)}` : ""}`]);
+  } else if (s.outcome_state === "open") {
+    rows.push(["Lãi/lỗ thả nổi", <b className={(s.outcome_pnl ?? 0) >= 0 ? "up" : "down"}>{signedMoney(s.outcome_pnl)}</b>]);
+  }
   return {
     title: `Tín hiệu · ${nameOf(s)} · ${s.direction}`,
     chartUrl: `/api/signal-charts/${encodeURIComponent(mode)}/${s.id}`,

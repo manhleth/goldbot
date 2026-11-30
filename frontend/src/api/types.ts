@@ -15,7 +15,14 @@ export interface BotSummary {
   /** Vốn hiện tại của bot (đặt tay hoặc mặc định) + % rủi ro đang dùng. */
   capital: number; capital_custom: boolean; risk_custom: boolean; risk_default: number | null;
   risk_now: number | null; max_lot: number | null; risk_caps: [number, number][];
+  /** Tín hiệu bị lỡ còn vào trễ được (bot kiểm tra mỗi chu kỳ, playbook/late_entry.py). */
+  late: LateSignal[];
 }
+export interface LateSignal {
+  key: string; direction: Dir; time: string; sl: number | null; ref_entry: number | null; price: number;
+  chase_r: number | null; expires: string; reasons: string[]; checked_at: string | null;
+}
+export interface LateResult { id: string; key: string; ok: boolean; reason: string | null }
 export interface Quote { bid: number; ask: number; spread_points: number }
 export interface Timeframes { bias: string[]; setup: string; trigger: string }
 
@@ -66,6 +73,9 @@ export interface SignalRow {
   id: number; run_id?: string; time: string; setup: string; direction: Dir; trigger: string; score: number; bias: string;
   entry: number | null; sl: number | null; tp1: number | null; rr_tp1: number | null; news: string | null;
   accepted: number; reject_reason: string | null; setup_key?: string | null; reasons?: string | null;
+  /** Kết quả lệnh của tín hiệu đã vào: closed = đã đóng (R, lãi/lỗ, lý do thoát), open = đang mở (lãi/lỗ thả nổi). */
+  outcome_state?: "open" | "closed"; outcome_r?: number | null; outcome_pnl?: number | null;
+  outcome_exit?: string | null; outcome_exit_time?: string | null;
 }
 
 /** Giá + số tiền lời (>0) / lỗ (<0) nếu giá chạm mức đó. */

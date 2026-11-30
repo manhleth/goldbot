@@ -1,7 +1,7 @@
 """Nét vẽ tay + nhận xét của người dùng cho chart chung và từng lệnh/tín hiệu (SQLite riêng, không phụ thuộc journal bot).
 
-`scope` là khóa ổn định: "chart:<symbol>" cho chart chung, "setup:<mode>:[<run_id>:]<setup_key>" cho một ý tưởng lệnh
-(lệnh đang mở → đã đóng và tín hiệu dùng chung), "<kind>:<mode>:<run_id>:<id>" khi không có setup_key. Bot không tự học từ đây: dữ liệu dùng để đọc lại, tìm lỗi lặp lại
+`scope` là khóa ổn định: "chart:<symbol>" cho chart chung, "setup:<mode>:<setup_key>" cho một ý tưởng lệnh
+(lệnh đang mở → đã đóng, tín hiệu, các lần backtest chạy lại dùng chung), "<kind>:<mode>:<run_id>:<id>" khi không có setup_key. Bot không tự học từ đây: dữ liệu dùng để đọc lại, tìm lỗi lặp lại
 rồi đề xuất sửa quy tắc và backtest lại (quy tắc vào lệnh vẫn xác định).
 """
 from __future__ import annotations

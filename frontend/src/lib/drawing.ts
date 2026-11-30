@@ -1,8 +1,25 @@
 /** Nét vẽ tay trên chart: lưu theo (thời gian UTC, giá) để vẽ lại đúng chỗ ở mọi khung/khi cuộn. */
 
 export interface DrawPoint { t: number; p: number }
-export type ShapeKind = "trend" | "hline" | "zone";
-export type Tool = "cursor" | ShapeKind | "erase";
+export type ShapeKind = "trend" | "hline" | "zone" | "level";
+/** Mức giá có ý nghĩa giao dịch do người dùng đặt: điểm vào / SL / TP (mỗi loại tối đa một). */
+export type LevelTag = "entry" | "sl" | "tp";
+export type Tool = "cursor" | Exclude<ShapeKind, "level"> | LevelTag | "erase";
+
+export const LEVELS: Record<LevelTag, { name: string; color: string }> = {
+  entry: { name: "Vào", color: "#2f80ed" },
+  sl: { name: "SL", color: "#ef5350" },
+  tp: { name: "TP", color: "#26a69a" },
+};
+export const isLevelTool = (t: Tool): t is LevelTag => t === "entry" || t === "sl" || t === "tp";
+
+/** R:R theo các mức người dùng đặt (cần đủ vào + SL + TP, SL khác vào). */
+export function riskReward(shapes: Shape[]): number | null {
+  const at = (tag: LevelTag) => shapes.find((s) => s.kind === "level" && s.tag === tag)?.points[0].p;
+  const [e, sl, tp] = [at("entry"), at("sl"), at("tp")];
+  if (e === undefined || sl === undefined || tp === undefined || e === sl) return null;
+  return Math.abs(tp - e) / Math.abs(e - sl);
+}
 
 export interface Shape {
   id: string;
@@ -15,6 +32,8 @@ export interface Shape {
   style?: ShapeStyle;
   /** Trendline: kéo dài theo đúng độ dốc tới thời điểm này (UTC giây). */
   extendTo?: number;
+  /** kind "level": loại mức (vào / SL / TP). */
+  tag?: LevelTag;
   /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn. */
   marks?: { t: number; p: number; text?: string }[];
 }
@@ -22,7 +41,7 @@ export interface Shape {
 export interface ShapeStyle { color?: string; dash?: string; width?: number; opacity?: number }
 
 /** Số điểm cần click để xong một nét. */
-export const POINTS_NEEDED: Record<ShapeKind, number> = { trend: 2, hline: 1, zone: 2 };
+export const POINTS_NEEDED: Record<ShapeKind, number> = { trend: 2, hline: 1, zone: 2, level: 1 };
 
 /** Trục thời gian theo nến: `times` là thời gian hiển thị của từng nến (tăng dần), `step` = độ dài 1 nến (giây). */
 export interface TimeAxis { times: number[]; step: number }

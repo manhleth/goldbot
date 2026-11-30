@@ -1,6 +1,6 @@
 import { Stack, Tooltip, UnstyledButton } from "@mantine/core";
 import {
-  IconBolt, IconChartBar, IconChartCandle, IconLayoutDashboard, IconListDetails, IconSettings, IconTerminal2,
+  IconChartBar, IconChartCandle, IconFlask, IconLayoutDashboard, IconListDetails, IconSettings, IconTerminal2,
   type Icon,
 } from "@tabler/icons-react";
 import { useUi, type Page } from "../../state/ui";
@@ -9,8 +9,8 @@ const ITEMS: { page: Page; label: string; icon: Icon }[] = [
   { page: "overview", label: "Tổng quan", icon: IconLayoutDashboard },
   { page: "chart", label: "Biểu đồ", icon: IconChartCandle },
   { page: "trades", label: "Lệnh", icon: IconListDetails },
-  { page: "signals", label: "Tín hiệu", icon: IconBolt },
-  { page: "stats", label: "Thống kê & backtest", icon: IconChartBar },
+  { page: "stats", label: "Thống kê & tín hiệu", icon: IconChartBar },
+  { page: "backtest", label: "Backtest", icon: IconFlask },
 ];
 const BOTTOM: { page: Page; label: string; icon: Icon }[] = [
   { page: "logs", label: "Log", icon: IconTerminal2 },

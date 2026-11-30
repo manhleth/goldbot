@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
-  Analysis, BacktestMethod, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp, NewsResp, PositionsResp, Report,
+  Analysis, BacktestMethod, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp, LateResult, NewsResp, PositionsResp, Report,
   ReviewChartData, ReviewItem, ReviewOptions, Run, SignalRow, Status, Trade,
 } from "./types";
 
@@ -126,6 +126,8 @@ export const actions = {
   stopBot: () => send("POST", "/api/bot/stop"),
   startNamedBot: (name: string) => send("POST", `/api/bots/${name}/start`),
   stopNamedBot: (name: string) => send("POST", `/api/bots/${name}/stop`),
+  lateEntry: ({ name, key }: { name: string; key: string }) =>
+    send<LateResult>("POST", `/api/bots/${name}/late`, { key }),
   saveBotSettings: ({ name, ...body }: { name: string; capital: number | null; risk_pct: number | null;
     max_lot: number | null; risk_caps: [number, number][] | null }) => send("POST", `/api/bots/${name}/settings`, body),
   killSwitch: (enabled: boolean) => send<{ kill_switch: boolean }>("POST", "/api/killswitch", { enabled }),

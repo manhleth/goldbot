@@ -71,9 +71,17 @@ def _signal(journal: Journal, key: int) -> dict | None:
     if not rows:
         return None
     s = rows[0]
-    return {"row": s, "direction": 1 if s["direction"] == "BUY" else -1, "entry_time": s["time"], "entry": s.get("entry"),
+    item = {"row": s, "direction": 1 if s["direction"] == "BUY" else -1, "entry_time": s["time"], "entry": s.get("entry"),
             "sl": s.get("sl"), "sl_now": None, "tp": s.get("tp1"), "exit_time": None, "exit_price": None, "r": None,
             "open": False}
+    if s.get("accepted") and s.get("setup_key"):  # tín hiệu ONE không ghi giá vào/SL: lấy từ lệnh đã khớp
+        made = journal.rows("SELECT * FROM trades WHERE setup_key = ? AND run_id IS ? ORDER BY id LIMIT 1",
+                            [s["setup_key"], s.get("run_id")])
+        if made:
+            t = made[0]
+            item.update(entry_time=t["entry_time"], entry=t["entry"], sl=t["sl"], tp=t.get("tp1"),
+                        exit_time=t.get("exit_time"), r=t.get("r_multiple"))
+    return item
 
 
 def load_item(journal: Journal, kind: str, key: int, broker: dict | None) -> dict | None:

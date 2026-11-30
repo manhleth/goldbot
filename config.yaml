@@ -282,6 +282,11 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
   signal_days: 400          # cửa sổ tính tín hiệu, xu hướng EMA200 H4, đỉnh/đáy dời SL
   experience_refresh_hours: 24
   poll_delay_seconds: 5
+  late_entry:               # vào lệnh trễ bằng nút bấm trên web: tín hiệu bị lỡ (máy/bot tắt, đủ lệnh…) còn hiệu lực
+    enabled: true
+    max_age_hours: 48       # tín hiệu cũ hơn → hết hạn (còn phải: lệnh nháp vẫn đang mở, giá chưa qua SL)
+    max_chase_r: 0.5        # giá đã chạy thuận quá 0.5R so với giá vào gốc → không đuổi
+    request_timeout_seconds: 90   # web chờ bot trả lời (bot có thể đang bận chu kỳ)
 
 bots:                       # mỗi bot một tiến trình, magic và journal riêng → chạy song song trên cùng tài khoản demo
   swing: { method: one_swing, variant: hold_tf, magic: 20261124, journal: journal/live_swing.db, comment: ONE-SW }

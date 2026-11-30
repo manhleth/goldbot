@@ -27,6 +27,7 @@ class Shape(BaseModel):
     role: str       # khóa trong review.roles (vd note / right / wrong)
     points: list[Point]
     text: str | None = None
+    tag: str | None = None    # kind "level": entry | sl | tp
 
 
 class Annotation(BaseModel):

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { IChartApi, ISeriesApi, Logical } from "lightweight-charts";
 import {
-  logicalToTime, newShapeId, POINTS_NEEDED, timeToLogical, type DrawPoint, type Shape, type TimeAxis,
+  isLevelTool, LEVELS, logicalToTime, newShapeId, POINTS_NEEDED, riskReward, timeToLogical, type DrawPoint, type Shape,
+  type ShapeKind, type TimeAxis,
 } from "../../lib/drawing";
 import type { ShapeEditor } from "../../state/shapeEditor";
 
@@ -184,9 +185,12 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
     const at = locate(e.clientX, e.clientY);
     if (!at) return;
     const points = [...draft, toPoint(at.l, at.p)];
-    if (points.length < POINTS_NEEDED[tool]) { setDraft(points); return; }
-    const shape: Shape = { id: newShapeId(), kind: tool, role, points };
-    editor.change([...shapes, shape]);
+    const kind: ShapeKind = isLevelTool(tool) ? "level" : tool;
+    if (points.length < POINTS_NEEDED[kind]) { setDraft(points); return; }
+    const shape: Shape = isLevelTool(tool) ? { id: newShapeId(), kind, role: "note", tag: tool, points }
+      : { id: newShapeId(), kind, role, points };
+    // mỗi loại vào / SL / TP chỉ một mức: đặt lại thì thay mức cũ
+    editor.change([...shapes.filter((s) => !(shape.tag && s.tag === shape.tag)), shape]);
     editor.setSelected(shape.id);
     setDraft([]);
     setHover(null);
@@ -200,7 +204,9 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
 
   const width = api?.chart.timeScale().width() ?? 0;
   const preview = useMemo<Shape | null>(() => (drawing && draft.length && hover
-    ? { id: "draft", kind: tool, role, points: [...draft, hover] } : null), [drawing, draft, hover, tool, role]);
+    ? { id: "draft", kind: isLevelTool(tool) ? "level" : tool, role, points: [...draft, hover] } : null),
+  [drawing, draft, hover, tool, role]);
+  const rr = riskReward(shapes);
   const editable = tool === "cursor" || tool === "erase";
 
   /** Điểm cuối kéo dài theo độ dốc tính trên chỉ số nến (đúng như đường thẳng hiển thị trên chart). */
@@ -227,7 +233,7 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
   });
 
   const render = (s: Shape, interactive: boolean) => {
-    const color = s.style?.color ?? (s.role === "bot" ? BOT_COLOR : colors[s.role] ?? "#ffb74d");
+    const color = s.style?.color ?? (s.tag ? LEVELS[s.tag].color : s.role === "bot" ? BOT_COLOR : colors[s.role] ?? "#ffb74d");
     const pts = s.points.map(toPx);
     if (pts.some((p) => p === null)) return null;
     const [a, b] = pts as Px[];
@@ -240,6 +246,21 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
         className="draw-handle" stroke={color} onPointerDown={(e) => startDrag(e, s, i)} />
     )) : null;
     const weight = isSel ? 2.5 : s.kind === "trend" ? 2 : 1.5;
+    if (s.kind === "level" && s.tag) {  // mức vào / SL / TP: từ thời điểm đặt sang phải, nhãn giá (TP kèm R:R)
+      const x0 = Math.max(0, a.x);
+      const note = s.tag === "tp" && rr !== null ? ` · R:R ${rr.toFixed(2)}` : "";
+      return (
+        <g key={s.id}>
+          <line x1={x0} x2={width} y1={a.y} y2={a.y} stroke={color} strokeWidth={weight} strokeDasharray="8 3" />
+          <circle cx={a.x} cy={a.y} r={3.5} fill={color} />
+          <text x={Math.min(x0 + 8, width - 160)} y={a.y - 5} fill={color} fontSize={11} fontWeight={600}>
+            {`${LEVELS[s.tag].name} (bạn) ${s.points[0].p.toFixed(2)}${note}`}
+          </text>
+          {body && <line x1={x0} x2={width} y1={a.y} y2={a.y} {...body} />}
+          {handles}
+        </g>
+      );
+    }
     if (s.kind === "hline") {
       return (
         <g key={s.id}>
