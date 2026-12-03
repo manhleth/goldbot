@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, send } from "../api/client";
-import type { Annotation, ReviewItem } from "../api/types";
+import type { Annotation, AnnotationItem } from "../api/types";
 
 const AUTOSAVE_MS = 700;
 
@@ -13,7 +13,7 @@ type Patch = Partial<Pick<Annotation, "shapes" | "verdict" | "errors" | "note">>
 const keyOf = (scope: string) => ["annotation", scope];
 
 /** Nét vẽ + nhận xét của một scope: sửa cục bộ ngay, tự lưu sau AUTOSAVE_MS; rời đi thì lưu nốt phần chưa lưu. */
-export function useAnnotation(scope: string, item?: ReviewItem) {
+export function useAnnotation(scope: string, item?: AnnotationItem) {
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: keyOf(scope), staleTime: Infinity,

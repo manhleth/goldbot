@@ -82,7 +82,8 @@ def apply_macro(orders: list[Order], series: pd.DataFrame, cfg: dict) -> list[Or
     out = []
     for o, state in zip(orders, states):
         d = int(o.direction)
-        if cfg.get("mode") == "block_against" and state and d != state and not o.meta.get("channel"):  # kênh D1 ưu tiên
+        exempt = o.meta.get("channel") or o.meta.get("regime")  # kênh D1 / xu hướng mới sau đảo chiều được ưu tiên
+        if cfg.get("mode") == "block_against" and state and d != state and not exempt:
             continue
         scale = cfg.get("risk_with") if state == d else (cfg.get("risk_neutral") if state == 0 else None)
         label = f"vĩ mô {'tăng' if state > 0 else 'giảm' if state < 0 else 'chưa rõ'}"

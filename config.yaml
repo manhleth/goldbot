@@ -155,6 +155,77 @@ web:
     zones_each_side: 2               # số vùng S/R gần nhất vẽ mỗi phía (kháng cự trên, hỗ trợ dưới)
     lines_each_side: 1               # số trendline quan trọng nhất mỗi phía (nối đáy / nối đỉnh)
     broken_near_atr: 1.5             # đường đã phá chỉ vẽ khi giá đang cách đường ≤ N × ATR (đang retest)
+  reversal_lab:             # trang "Đảo chiều": cùng xem/vẽ/nhận xét tín hiệu đảo chiều, so sánh cách trade
+    default_method: one_swing_wave_tp  # phương pháp trong playbook.yaml có khối reversal.trade
+    periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)
+    default_period: 2                # chỉ số trong periods (365 ngày)
+    history_days: 420                # nến làm nóng trước kỳ quét (vùng W1 cần 52 tuần, D1 250 ngày)
+    cache_seconds: 600
+    chart_tfs: [M15, H1, H2, H4, D1]
+    pad_before: 500                  # số nến trước điểm đầu mẫu hình / CHoCH trên chart
+    pad_after: 200                   # số nến sau điểm thoát
+    max_bars: 2500
+    sl_buffer_atr: 0.2               # so sánh cách trade: đệm SL ngoài đỉnh/đáy
+    retest_bars: 10                  # so sánh cách trade: lệnh chờ retest neckline hết hạn sau N nến
+    capital: 100                     # so sánh cách trade: vốn đầu mỗi tài khoản mô phỏng ($); rủi ro = risk_pct × risk_mult của phương pháp
+    cent_scale: 0.01                 # tài khoản cent (1 lot cent = 0.01 lot); null = tài khoản thường
+    max_positions: 1                 # số lệnh đảo chiều mở cùng lúc trong mô phỏng
+    review_set:                      # bộ lệnh người dùng cần vẽ lại + nhận xét (trang hiện riêng bộ này); keys rỗng = tắt
+      days: 3700                     # kỳ quét đủ dài để chứa mọi lệnh trong bộ (MT5 thiếu thì lấy cache dài)
+      keys:                          # 2026-12-03 lệnh sóng nén / đi ngang sát S/R (one_swing_wave_tp, 10 năm) — review hàng loạt
+        # đi ngang
+        - one_swing_wave_tp:range_break@D1:201805160000:SELL
+        - one_swing_wave_tp:range_break@D1:201906200000:BUY
+        - one_swing_wave_tp:range_break@D1:202002190000:BUY
+        - one_swing_wave_tp:range_break@D1:202209160000:SELL
+        - one_swing_wave_tp:range_break@D1:202506140000:BUY
+        # nén thắng lớn
+        - one_swing_wave_tp:squeeze_break@H4:201812030800:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202501210800:BUY
+        - one_swing_wave_tp:squeeze_break@D1:202503140000:BUY
+        - one_swing_wave_tp:squeeze_break@D1:202301030000:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202512112000:BUY
+        # nén phá giả (thua ngay)
+        - one_swing_wave_tp:squeeze_break@H4:201810261600:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202105191600:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202205160800:SELL
+        - one_swing_wave_tp:squeeze_break@D1:202206130000:BUY
+        # nén lãi rồi quay về SL
+        - one_swing_wave_tp:squeeze_break@D1:202111090000:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202603312000:BUY
+        - one_swing_wave_tp:squeeze_break@H4:202208191600:SELL
+        # gần đây
+        - one_swing_wave_tp:squeeze_break@D1:202606060000:SELL
+        - one_swing_wave_tp:squeeze_break@H4:202607162000:SELL
+      previous_wedge:                # 2026-12-02 NÊM: 7 nêm "chuẩn" + 3 nêm bị loại (đã nhận xét 7/10)
+        - one_swing_wave_tp:wedge_break@D1:201806060000:BUY
+        - one_swing_wave_tp:wedge_break@H4:201905270400:BUY
+        - one_swing_wave_tp:wedge_break@D1:202107150000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202604080000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202604150000:BUY
+        - one_swing_wave_tp:wedge_break@H4:202606150000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202607220000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202205210000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202412110000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202507290000:SELL
+      previous_wave:                 # bộ 8 lệnh sóng D1 (one_swing_wave_tp, 2026-12-02)
+        - one_swing_wave_tp:inv_head_shoulders@D1:201812040000:BUY
+        - one_swing_wave_tp:double_bottom@D1:202508300000:BUY
+        - one_swing_wave_tp:inv_head_shoulders@D1:202006220000:BUY
+        - one_swing_wave_tp:double_top@H4:202606051600:SELL
+        - one_swing_wave_tp:wedge_break@H4:201902262000:BUY
+        - one_swing_wave_tp:double_top@D1:201805160000:SELL
+        - one_swing_wave_tp:wedge_break@D1:202412110000:BUY
+        - one_swing_wave_tp:wedge_break@D1:202205210000:BUY
+      previous:                      # bộ cũ (one_swing_rev, đã nhận xét 4/8) — giữ để tra lại
+        - one_swing_rev:double_top@H2:202609011000:SELL
+        - one_swing_rev:double_top@H2:202604240400:SELL
+        - one_swing_rev:double_top@H2:202611180200:SELL
+        - one_swing_rev:double_top@H4:202611121600:SELL
+        - one_swing_rev:inv_head_shoulders@H4:202605250000:BUY
+        - one_swing_rev:inv_head_shoulders@H4:202601050800:BUY
+        - one_swing_rev:wedge_break@H2:202609210600:SELL
+        - one_swing_rev:head_shoulders@H2:202512081600:SELL
     setups_limit: 300                # số tín hiệu gần nhất vẽ cạnh mẫu hình
     sr:                              # vùng S/R vẽ trên chart (tham khảo, rộng hơn bộ lọc của bot); null = dùng `sr` của phương pháp
       frames: { W1: D1_long, D1: D1_long }   # D1_long = lịch sử D1 dài trong cache nối với nến D1 gần nhất
@@ -234,6 +305,11 @@ review:                     # vẽ tay + nhận xét từng lệnh trên giao di
     - { key: exit_early, label: "Chốt/dời SL quá sớm" }
     - { key: exit_late, label: "Không chốt, lãi thành lỗ" }
     - { key: news, label: "Vào sát tin mạnh" }
+    - { key: not_reversal, label: "Không phải đảo chiều (chỉ là nhịp hồi)" }
+    - { key: weak_zone, label: "Vùng S/R chưa đủ mạnh" }
+    - { key: wait_retest, label: "Nên chờ retest neckline" }
+    - { key: sl_structure, label: "SL nên đặt ở đỉnh/đáy gần nhất" }
+    - { key: tp_zone, label: "TP nên ở vùng S/R khác" }
 
 stats:
   min_trades_any: 30
@@ -258,10 +334,12 @@ enabled_setups:             # ICT v0.5: sweep_mss_fvg, judas_swing | cũ: fvg_re
   - range_breakout
 
 feeds:                      # nguồn nhận định bên ngoài (channel Telegram công khai, đọc qua t.me/s/<channel>)
-  channels: [MJCapitalChannel]
+  channels: [MJCapitalChannel, Lucytraining]   # thêm/bớt channel khác ngay trên web (tab "Kênh Telegram")
   db: journal/feeds.db
   media_dir: data/telegram  # ảnh bài đăng (link ảnh của Telegram có hạn → tải ngay sau khi lấy bài)
-  poll_minutes: 10          # chu kỳ kiểm tra bài mới
+  auto_sync: true           # web tự đọc bài mới định kỳ (chỉ để xem plan; bot không vào lệnh theo bài)
+  poll_minutes: 30          # chu kỳ kiểm tra bài mới
+  media_recent_posts: 40    # tải ảnh của N bài mới nhất mỗi channel
   request_delay_seconds: 2  # nghỉ giữa các yêu cầu để không làm phiền máy chủ
   timeout_seconds: 30
   bias: { channel: MJCapitalChannel, symbol: XAUUSD }   # nguồn hướng cho `playbook --bias-days`
@@ -289,8 +367,9 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
     enabled: true
     max_age_hours: 48       # tín hiệu cũ hơn → hết hạn (còn phải: lệnh nháp vẫn đang mở, giá chưa qua SL)
     max_chase_r: 0.5        # giá đã chạy thuận quá 0.5R so với giá vào gốc → không đuổi
-    request_timeout_seconds: 90   # web chờ bot trả lời (bot có thể đang bận chu kỳ)
+  request_timeout_seconds: 90   # web chờ bot trả lời yêu cầu bấm tay (vào trễ, đóng tay); bot có thể đang bận chu kỳ
 
 bots:                       # mỗi bot một tiến trình, magic và journal riêng → chạy song song trên cùng tài khoản demo
-  swing: { method: one_swing, variant: hold_tf, magic: 20261124, journal: journal/live_swing.db, comment: ONE-SW }
+  swing: { method: one_swing_wave_tp, variant: hold_tf, magic: 20261124, journal: journal/live_swing.db, comment: ONE-SW,
+           signal_days: 480 }   # 2026-12-03: + lệnh sóng suất riêng (nén / đi ngang sát S/R); 480 ngày đủ vùng W1 52 tuần
   day: { method: one_day, variant: hold_tf, magic: 20261125, journal: journal/live_day.db, comment: ONE-DAY }

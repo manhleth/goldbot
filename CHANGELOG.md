@@ -484,3 +484,215 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
 - Bot ONE dùng giờ của tick mới nhất trên server (`MT5Source.server_now`) để lọc nến đã đóng và hẹn chu kỳ. Không có
   tick, hoặc tick lệch quá `bot_common.clock.max_skew_seconds` (thị trường nghỉ, mất kết nối) thì dùng đồng hồ máy;
   đồng hồ máy lệch quá `warn_skew_seconds` thì ghi cảnh báo vào log. Quy tắc vào/ra lệnh không đổi → không cần chạy lại backtest.
+
+## 2026-12-01 — Nghiên cứu: bật trendline đơn thuận xu hướng (từ nhận xét lệnh), chưa áp dụng live
+- Trigger mới `tl_bounce` trong `unified` (playbook/methods_trendline.tl_bounce, chiều theo chính đường, lọc EMA H4 của
+  bot), tuỳ chọn `exclude_channel`. Trigger `tl_zone` (chạm vùng W1/D1 + phá trendline ngược chiều): không có lợi thế
+  (2021–2026 ≈ −1R) → không dùng.
+- Backtest từng năm 2020–2026 (vốn 100k để không loại lệnh vì lot nhỏ), bot swing: gốc 280 lệnh +221.4R, năm lỗ 2/7,
+  DD 18.0R | + bật trendline 3 chạm 408 lệnh +307.6R, 1/7, DD 16.0R | + bật trendline 2 chạm 617 lệnh +465.8R, 1/7,
+  DD 24.4R | bỏ triangle_break + bật trendline +183.1R (triangle_break đang +123.6R → giữ). Chốt TP 2R thay vì gồng: kém.
+- Thử theo nhận xét: râu xuyên cạnh `pierce_atr` 0.5 → +215.7R, 0.3 → +200.9R; khoảng trống S/R `room.min_r` 1.0 →
+  +173.2R: đều kém gốc → không đổi. Lệnh trùng cùng chiều (nhiều mẫu hình/khung cùng một cú phá) có E +0.92R so với
+  +0.67R của lệnh đầu tiên; bỏ chúng còn +104–143R → giữ.
+
+## 2026-12-01 — Bật `tl_bounce` (bật trendline đơn) cho cả hai bot live (người dùng chốt)
+- Trendline ≥ 3 chạm, nến bật cùng màu đóng cửa ngoài đường; thêm tham số `min_body_atr` (phản ứng mạnh = thân nến ≥ N × ATR).
+- Swing (H2, H4), `min_body_atr: 0.0`: 408 lệnh +307.6R, năm lỗ 1/7, DD 16.0R (gốc 280 lệnh +221.4R, 2/7, DD 18.0R).
+  Thân ≥ 0.3 ATR: +288.3R, DD 21.6R; ≥ 0.5: +249.4R → không dùng cho swing.
+- Scalp (H1), `min_body_atr: 0.3`: 555 lệnh +208.6R, 2/7, DD 18.4R (gốc 340 lệnh +120.3R, 3/7, DD 12.2R; thân 0: +210.4R
+  DD 23.5R; 0.5: +158.5R DD 15.8R).
+
+## 2026-12-01 — Đóng lệnh bằng tay trên web
+- Nút "Đóng" ở bảng "Lệnh đang mở" → web ghi `run/bot_<tên>.close.json` → bot đóng lệnh trên MT5 (web vẫn không tự gửi
+  lệnh), trade ghi lý do thoát `manual` để thống kê tách riêng. Đóng thẳng trên MT5 (terminal/mobile/web) cũng ghi `manual`.
+- Không đổi quy tắc vào/ra tự động. `bot_common.request_timeout_seconds` dùng chung cho vào trễ + đóng tay.
+
+## 2026-12-01 — Nghiên cứu: quy tắc vẽ (nhận xét người dùng, Lucytraining, Dow/trendline) + mô hình đảo chiều
+- Thêm (tắt mặc định, chưa bật live): `playbook/reversals.py` hai đỉnh/đáy + vai-đầu-vai; `patterns.wedge` (nêm, chỉ đánh
+  ngược dốc); `sl_mode: extreme` (SL ngoài đỉnh/đáy mô hình); `max_slope_atr` (bỏ đường quá dốc); `confirm_closes: 2`
+  (phá thật = 2 nến đóng cửa); `max_sl_atr`; `stacking: all|protected|none` (chống nhồi lệnh cùng chiều, live + backtest).
+- Mô phỏng tiền tài khoản cent $100 (mỗi bot $50, lãi kép, rủi ro như live), 2020 → 11/2026:
+  swing gốc $50 → $11.513 (đáy $22 12/2023); mọi biến thể swing đều kém hơn (đảo chiều $9.087, SL ngoài mô hình $960,
+  2 nến $8.945, dốc ≤ 0,3 $11.138, ≤ 0,15 $6.012, cạnh nhiều chạm $7.260, ≥ 3 chạm $6.050, phá ≥ 0,5 ATR $9.289).
+  Scalp gốc $4.216; đảo chiều $6.521 (đáy $25); dốc ≤ 0,15 ATR/nến $5.583 (sau đỉnh 2021 không xuống dưới $71);
+  SL ngoài mô hình $220; 2 nến $1.408; ≥ 3 chạm $203; phá ≥ 0,5 ATR $167.
+- Mọi biến thể đều sụt 72–97% trong 2020–2023 → vấn đề chính là mức rủi ro mỗi lệnh và giai đoạn đi ngang, không phải cách vẽ.
+
+## 2026-12-01 — Điều chỉnh xu hướng bằng tay, đọc channel Telegram trên web, bộ lọc xu hướng D1 (chưa bật)
+- **Điều chỉnh xu hướng** (`execution/manual_bias.py`, API `/api/bias`, bảng dưới thẻ bot ở Tổng quan): người dùng chặn BUY /
+  SELL / cả hai cho bot chọn, tới khi nến M15 đóng cửa trên/dưới mốc giá hoặc hết số giờ. Chỉ chặn, không tự mở lệnh;
+  tín hiệu bị chặn ghi lý do `manual_bias`. Không đổi quy tắc tự động.
+- **Kênh Telegram** (trang mới, `web/routes/feeds.py`, `web/services/feed_sync.py`): web tự đọc t.me/s/<channel> mỗi
+  `feeds.poll_minutes`, tải ảnh bài mới; thêm/bớt channel trên web; từ một bài có thể tạo điều chỉnh xu hướng. Bot không
+  vào lệnh theo bài. Thêm Lucytraining vào `feeds.channels`.
+- **Bộ lọc xu hướng D1** `trend_strength` (playbook/trend_strength.py, tắt mặc định): ADX D1 ≥ min và/hoặc độ dốc EMA50 D1.
+  Mô phỏng tiền cent $100 2020 → 11/2026: scalp + ADX D1 > 20: $50 → $4.614 (gốc $4.216), đáy $76, sụt 57% (gốc 81%);
+  swing + ADX/độ dốc EMA: đều kém gốc ($4.092–$7.609 so với $11.513). Swing gốc + scalp ADX: $100 → $16.127, đáy $108,
+  sụt 64% (cả hai gốc: $15.729, đáy $74, sụt 80%).
+- **Bật `trend_strength` (ADX14 D1 ≥ 20) cho bot scalp `one_day`** (người dùng chốt 2026-12-01). Bot swing giữ nguyên
+  (mọi bộ lọc xu hướng D1 đều làm swing kém đi). Các biến thể kế thừa one_day (`one_day_intraday`, …) cũng nhận bộ lọc.
+- **Nhận xét bài channel (Claude đọc local, không API):** `python main.py feeds-digest` gom bài mới nói về vàng/có ảnh +
+  bối cảnh bot (giá, xu hướng H4, ADX D1, vùng S/R W1/D1, điều chỉnh đang chạy) → Claude đọc chữ + ảnh, ghi JSON →
+  `python main.py feeds-analysis --import <file>` → web hiện nhận định channel, nhận xét so với bot, mốc giá, bài học, và
+  đề xuất điều chỉnh xu hướng chờ người dùng **Duyệt** (bảng `analyses` trong journal/feeds.db). Bài học về vẽ/phương pháp
+  vẫn phải backtest trước khi đưa vào quy tắc.
+
+## 2026-12-02 — Nghiên cứu: lệnh đảo chiều bổ sung tại vùng S/R mạnh W1/D1 (chưa bật live)
+- Thêm trigger `reversal` cho ONE (`playbook/reversal_zone.py`): hai đỉnh/đáy, vai-đầu-vai, nêm (SL ngoài cực trị mô hình)
+  chạy THÊM vào lệnh chính, không qua lọc EMA H4 (`trend_mode`, mặc định off), vẫn qua lọc S/R room, vĩ mô, ADX, học
+  kinh nghiệm. `zone.mode`: require (cực trị mô hình trong vùng W1/D1 ± 0.5 ATR) | bonus (ngoài vùng rủi ro × out_mult).
+  Trùng nến + chiều với lệnh chính → giữ lệnh chính. Biến thể so sánh: `one_swing_rev*`, `one_day_rev*`.
+- Sửa lỗi `trend_strength`: lệnh có trước nến D1 đầu tiên làm ADX thành NaT (iterrows) → crash.
+- Mô phỏng tiền cent $100 (mỗi bot $50), nền M15, hold_tf, 2020-01 → 2026-11:
+  swing gốc 410 lệnh +304R $122.249 (đáy $5,6, DD 97%); + đảo chiều ở vùng +1,1R/24 lệnh; ngoài vùng 1/2 rủi ro
+  +2,0R/40; mọi nơi +5,3R/41; bỏ nêm +0,0R/8. Swing không có SELL đảo chiều nào (vĩ mô W1 tăng chặn hết).
+  Scalp gốc 383 lệnh +221R $35.366 (DD 66%); ở vùng −4,6R/22 ($24.971); ngoài vùng 1/2 rủi ro +12,2R/66 ($58.539,
+  DD 67%); mọi nơi đủ rủi ro cùng lệnh nhưng DD 72% ($51.886); bỏ nêm +2,3R/5.
+- Kết luận: lệnh ngược xu hướng H4 thật vẫn quanh 0 hoặc âm; mẫu quá nhỏ (5–66 lệnh/7 năm), kết quả đổi dấu giữa
+  require và bonus (do học kinh nghiệm + giới hạn lệnh) → chưa có edge, không bật live. Ứng viên duy nhất cần forward
+  test: scalp `one_day_rev_bonus`.
+
+## 2026-12-02 — Lệnh đảo chiều theo docs/methods/REVERSAL.md (chưa bật live)
+- `playbook/reversal_zone.py` viết lại theo plan: mẫu hình + vùng W1/D1 + CHoCH H4/D1 (`choch`), lệnh ngắn
+  (`trade`: TP = gần hơn giữa chiều cao mô hình và vùng S/R, R:R ≥ 1.5, SL ≤ 3 ATR, đóng sau 30 nến, rủi ro × 0.5,
+  không gồng, không qua EMA/vĩ mô/học), trạng thái xu hướng mới (`regime`). Thêm `group_limits` (portfolio),
+  miễn trừ `meta.no_learning` (learning), `meta.no_trail` (biến thể), `meta.regime` (vĩ mô).
+  Thay các biến thể `one_*_rev*` cũ bằng `one_swing_rev`, `one_swing_rev_regime`. Live chưa nối `group_limits`.
+- Swing vốn $100 cent, M15, hold_tf: gốc 2016→ $168.894 (đáy $8, DD 97%); 2020→ $160.922 (đáy $10,6).
+  `one_swing_rev`: **0 lệnh đảo chiều** — 485 tín hiệu đủ mẫu hình+vùng+CHoCH (2016→), 413 bị SL > 3 ATR, 72 còn
+  lại R:R < 1.5. SL ngoài cực trị + TP chiều cao từ neckline cho R:R ≈ cao/(cao + 0.4 ATR) < 1 → quy tắc không khả thi.
+  `one_swing_rev_regime`: 2016→ $47.012 (đáy $2,5, DD 99%), 2020→ $52.670; lệnh chính nhờ xu hướng mới 68 lệnh
+  +11R nhưng chặn lệnh chiều cũ làm tổng giảm 337R → 312R → không dùng.
+
+## 2026-12-02 — Trang "Đảo chiều" trên web (không đổi quy tắc bot)
+- Menu mới để cùng xem/vẽ/nhận xét tín hiệu đảo chiều và so sánh cách trade (xem CLAUDE.md mục 19). Tách
+  `plan_trade`/`to_order` trong `playbook/reversal_zone.py` để web và backtest dùng chung; `ReviewWorkbench` dùng chung
+  cho tab nhận xét lệnh và trang mới. Thêm nhãn lỗi: không phải đảo chiều, vùng yếu, nên chờ retest, SL ở đỉnh gần, TP vùng khác.
+- Swing 365 ngày gần nhất: 41 tín hiệu (36 SL > 3 ATR, 5 R:R < 1.5 → bot không vào lệnh nào). So sánh (chưa trừ spread,
+  mẫu nhỏ): vào nến phá + SL cực trị + TP 2R +6.7R/41; + TP plan +6.0R/29 (thắng 90%, R:R thấp); SL gần đều kém hơn.
+
+## 2026-12-02 — Trang "Đảo chiều": backtest bằng tiền thay cho R (không đổi quy tắc bot)
+- Người dùng yêu cầu bỏ thống kê theo R, chỉ xem vốn đầu → vốn cuối. Bảng so sánh cách trade giờ chạy mỗi cách trade như
+  một tài khoản riêng qua bộ mô phỏng của backtest chính (spread + trượt giá, lot làm tròn, lãi kép), cấu hình
+  `web.reversal_lab.capital/cent_scale/max_positions`. Gộp tín hiệu trùng khoá (cùng nến phá, nhiều cặp đỉnh/đáy).
+- Swing 365 ngày, 36 tín hiệu, $100 cent, rủi ro 5%/lệnh: retest + SL gần + TP 2R $100 → $114,8 (16 lệnh, DD 16%);
+  retest + SL cực trị + TP plan → $111,2 (19 lệnh, thắng 74%, DD 8%); plan hiện tại (phá + SL cực trị + TP plan)
+  → $105,3 (21 lệnh). Mẫu < 30 lệnh → chưa kết luận.
+- Thêm "lý do vào lệnh" có số liệu cho từng tín hiệu + vẽ vùng S/R (các lần chạm), vùng TP, điểm mẫu hình, mức swing bị
+  CHoCH phá. Phát hiện khi đọc lý do: nhiều tín hiệu dùng vùng chỉ 2 chạm và đỉnh/đáy mô hình nằm NGOÀI vùng (tới 0.5 ATR
+  D1 ≈ 40$) — `zone.near_atr: 0.5` tính theo ATR D1 nên quá rộng; ứng viên quy tắc: yêu cầu ≥ 3 chạm và cực trị trong
+  vùng ± 0.25 ATR D1 (chưa áp dụng, cần backtest).
+
+## 2026-12-02 — Nén vào vùng (`reversal.squeeze`, chỉ trong one_swing_rev)
+- Người dùng (ảnh mẫu vai-đầu-vai H2 08/12/2025 tại kháng cự 4245–4265, đáy cao dần → giá phá lên): đáy cao dần ép
+  kháng cự → chặn SELL đảo chiều tại vùng, BUY khi phá vùng; đỉnh thấp dần ép hỗ trợ đối xứng (playbook/zone_squeeze.py).
+- Backtest bot đầy đủ 2020-01 → 2026-12, M15, hold_tf, $100 cent: one_swing và one_swing_rev GIỐNG HỆT (410 lệnh,
+  +160.822$, DD 97,2%) — mọi tín hiệu đảo chiều và phá vùng nén đều bị loại bởi SL > 3 ATR / R:R < 1.5, nên rule chưa
+  tác động lệnh thật.
+- Trang Đảo chiều (không áp lọc SL/R:R, 2 năm): chỉ chặn 8 tín hiệu (hơi có lợi, mẫu quá nhỏ); lệnh phá vùng nén chỉ
+  lãi với TP 2R (+16%), TP plan −11%.
+
+## 2026-12-02 — Bắt sóng đảo chiều D1 (`one_swing_wave`, thử nghiệm, chưa live)
+- Người dùng làm rõ: muốn bắt CON SÓNG LỚN khi xu hướng đổi chiều (không phải lệnh ngược xu hướng ngắn). Chốt: sóng D1;
+  bắt buộc vùng S/R W1/D1 mạnh + mô hình lớn; không bắt buộc CHoCH/retest; TP ở vùng S/R lớn kế tiếp.
+- Nhận xét 4/8 lệnh: mô hình cao 0,55–1,35 ATR D1 "biên độ quá ngắn / không thấy sóng"; #4 cao 2,72 ATR D1 được chấp
+  nhận, người dùng vào khi retest neckline, SL trên đỉnh nhịp retest, TP theo chiều cao (R:R 3,9).
+- `one_swing_wave`: mô hình H4/D1 (swing 5/3), cao ≥ 2 ATR D1, vùng ≥ 3 chạm, đỉnh/đáy trong vùng ± 0.25 ATR D1,
+  TP = vùng kế tiếp cách ≥ 0.5 ATR D1 (`tp_mode: zone`, `tp_skip_atr`), SL/đệm theo ATR D1 (`atr_basis: zone`),
+  giữ ≤ 40 ngày, rủi ro × 1.
+- Mô phỏng tiền trên M15 2016-10 → 2026-12 ($100 cent, rủi ro 10%/lệnh, 1 lệnh/lúc, không áp lọc SL/R:R):
+  73 tín hiệu đảo chiều (~7/năm); quy tắc hiện tại (SL ngoài cực trị, R:R ≥ 1.5) chỉ cho 1 lệnh. Mọi cách trade đều
+  lãi: vào nến phá + SL ngoài đỉnh/đáy gần nhất + TP 2R → $407 (45 lệnh, WR 56%, PF 1,86, DD 36%); + TP vùng kế tiếp
+  → $190 (56 lệnh, WR 71%, PF 1,41). Phá vùng sau nén (158 tín hiệu) lỗ ở hầu hết cách trade (TP 2R → $11) — kết quả
+  +87% của 2 năm gần nhất chỉ do thị trường tăng mạnh.
+- SL sau mức S/R vừa phá (người dùng: đã phá khung lớn thì SL dưới/trên S/R vừa phá, không để xa): `sl_mode: broken`,
+  `sl_buffer_atr: 0.5` (ATR D1). Mô phỏng 2016-10 → 2026-12 (không lọc): vào nến phá + SL sau mức phá + TP vùng kế tiếp
+  → đệm 0.2: $896 | 0.3: $861 | **0.5: $1.015** (63 lệnh, WR 59%, PF 2,02, DD 40%) | 0.75: $568 | 1.0: $296; đệm 0.5
+  ổn định hai nửa (2016–21 PF 1,56; 2021–26 PF 2,32). Giữ `min_rr: 1.5` → bot vào 28 lệnh, $1.059, PF 3,59.
+- Backtest bot đầy đủ (M15 2016-10 → 2026-12, hold_tf, $100 cent): one_swing 460 lệnh +168.794$ DD 97%;
+  one_swing_wave 519 lệnh +156.553$ DD 98% — lệnh chính 450 lệnh +325R, sóng đảo chiều 20 lệnh +12,1R (WR 40%),
+  phá vùng sau nén 49 lệnh +19,6R (WR 31%). Tổng R tăng (~357R so với ~337R) nhưng tiền cuối thấp hơn do thứ tự
+  lãi kép + chiếm chỗ lệnh (max_positions chung) — chưa đưa vào bot live.
+- Bỏ trùng tín hiệu đảo chiều cùng khoá (cùng nến phá, nhiều cặp đỉnh/đáy) trong `reversal_signals` — trước đó
+  backtest có thể vào 2 lệnh giống hệt.
+- Chỉ lệnh sóng D1 (`wave_only` = TP vùng kế tiếp, `wave_only_trail` = `exit: trail` gồng theo đỉnh/đáy, giữ ≤ 120 ngày),
+  $100 cent, M15, hold_tf: 2025-01 → 2026-11: TP 6 lệnh → $354,67 (WR 83%, DD 10%); gồng 6 lệnh → $638,69 (DD 10%).
+  2016-10 → 2026-11: TP 32 lệnh → $737 (WR 47%, PF 2,59, DD 48%, E nửa đầu/sau +0,91/+0,78R); gồng 32 lệnh → $433
+  (WR 41%, PF 2,84, nửa đầu chỉ +0,13R). Gồng chỉ hơn khi có sóng tăng mạnh (2025); dài hạn TP vùng kế tiếp ổn định hơn.
+- Lệnh sóng D1 suất riêng (`separate_groups: [reversal]` — không tính vào / không bị chặn bởi max_positions; mới:
+  `Limits.separate`, `exit: partial` + meta `keep_partial`). Lệnh chính giữ nguyên 100% (10 năm 460 lệnh +337,4R;
+  2025→ 173 lệnh +197,2R). Lệnh sóng cộng thêm: 10 năm TP vùng kế tiếp 24 lệnh +22,6R (WR 46%) | gồng 25 lệnh +16,6R |
+  chốt 1/2 + gồng 25 lệnh +13,1R; 2025→ (4 lệnh) TP +10,8R | gồng +17,8R | 1/2 +14,3R. Tiền cuối 10 năm: gốc $168,8k,
+  TP $206,1k, gồng $146,1k, 1/2 $148,0k (chênh tiền chủ yếu do thứ tự lãi kép; so sánh theo R).
+- Trang Đảo chiều: kỳ quét 10 năm (3700 ngày; `base_frame` bù phần MT5 thiếu bằng cache M15 dài), mặc định
+  `one_swing_wave_tp`, bộ nhận xét mới 8 lệnh sóng (4 thắng lớn, 4 thua; bộ cũ lưu ở `review_set.previous`), tổ hợp
+  "plan" theo `sl_mode` của phương pháp.
+- Nhận xét lệnh #7 (phá nêm D1 BUY 11/12/24): "trendline bot vẽ không đủ cơ sở" (mỗi cạnh nêm chỉ 2 chạm), "nếu buy
+  tại điểm retest kháng cự thì hoàn hảo". Chỉ lệnh sóng, 10 năm: có nêm 32 lệnh E +0,85R PF 2,59 DD 48% ($737) | bỏ nêm
+  20 lệnh E +1,35R PF 3,96 DD 41% ($813) | nêm mỗi cạnh ≥ 3 chạm 21 lệnh E +1,23R PF 3,57. Tổng R gần như nhau (~27R)
+  → bỏ nêm khỏi `&wave` (ít lệnh thua, DD thấp hơn). Vào lệnh khi retest: chờ người dùng vẽ Vào/SL trên lệnh #7.
+- Thử thay nêm bằng MỘT trendline sóng D1 mỗi chiều (`playbook/wave_trendline.py`, `reversal.trendline`): đỉnh lớn
+  nhất 120 nến nối đỉnh thấp dần gần nhất (vẽ lại khi có đỉnh mới), đáy sóng tại vùng W1/D1, nhịp ≥ 2 ATR D1. Chỉ lệnh
+  sóng, 10 năm (tổng R | lệnh | "phá giả" = thua trong ≤ 3 ngày, MFE < 0,5R): mẫu hình bỏ nêm 26,9R | 20 | 30% ·
+  trendline 1 nến đóng 7,4R | 26 | 23% · 2 nến đóng −2,2R | 22 | 27% · phá đỉnh hồi 3,8R | 23 | 22% · ≥ 3 chạm 4,0R | 4 ·
+  mẫu hình + trendline 34,3R | 46 | 26% (DD 69%). Trendline không giảm tỉ lệ phá giả, tỉ lệ thắng chỉ 26–31% →
+  không dùng thay mẫu hình; giữ `wave_tl`, `wave_pat_tl` để xem, bỏ các biến thể còn lại. Lệnh #7: trendline tránh được
+  lần phá giả 10/12/24 và vào 22/01/25 (+5,1R), nhưng 10 năm tổng thể kém.
+- Người dùng: bỏ nêm vì bot NHẬN DIỆN SAI, nêm vẽ đúng vẫn tốt → thêm "nêm chuẩn" (`playbook/wedge_quality.py`,
+  `reversal.wedge`): mỗi cạnh ≥ 2 chạm, tổng ≥ 5, không đỉnh/đáy swing nằm ngoài cạnh, đổi cạnh ≥ 3 lần, hội tụ ≥ 30%;
+  nêm không đạt → `blocked: wedge_weak` (vẫn hiện trên trang). 10 năm: 35 nêm, 7 đạt chuẩn (cả 7 bị R:R < 1.5 nên bot
+  không vào). Không lọc R:R, vào nến phá + SL sau mức phá: nêm chuẩn 7 lệnh TP vùng −1,9R / TP 2R 0/7 thắng; nêm
+  không chuẩn 26 lệnh +4,4R; mẫu hình khác 36 lệnh +32,2R → tiêu chí sách vở KHÔNG tách được nêm tốt (mẫu nhỏ).
+  Bộ nhận xét chuyển sang 10 nêm (7 đạt chuẩn + 3 bị loại, gồm lệnh #7) để người dùng chấm nêm nào vẽ đúng.
+
+## 2026-12-03 — Nêm hai cạnh cùng thời gian + phá vùng đi ngang tại S/R (theo nhận xét 10 nêm)
+- Nhận xét: 6/6 nêm "đạt chuẩn" bị chấm sai (vẽ sai trendline, phá yếu, không phải đảo chiều); lệnh #7 vẽ lại: "2 trendline
+  của nêm cần có chiều ngang không quá chênh lệch" (bot: cạnh trên 55 ngày neo đỉnh cũ, cạnh dưới 20 ngày); lệnh 2019
+  "sw kháng cự": đi ngang dưới vùng 1339–1348 rồi phá lên (SL ngắn, TP rất xa).
+- `playbook/wedge_detect.py` (`reversal.wedge_detect`): nêm bắt đầu từ đáy/đỉnh sau nhịp đẩy, hai cạnh bắt đầu/kết thúc
+  lệch ≤ 25% độ dài, độ dài tỉ lệ ≥ 0,6, ôm trọn đỉnh/đáy, hội tụ ≥ 30%. Lệnh #7 dò ra gần đúng nét người dùng. Nhưng
+  10 năm: 14 nêm tại vùng, mọi cách trade đều lỗ (TP vùng −4,2R, 2R −8,1R) → vẫn không đưa nêm vào lệnh sóng.
+- `playbook/range_zone.py` (`reversal.range`, vùng riêng cho phép 2 chạm): đi ngang ≥ 20 nến D1 dưới vùng W1/D1, ≥ 3
+  đỉnh chạm vùng, hộp ≤ 8 ATR D1, nến D1 đóng vượt vùng → vào, SL dưới vùng vừa phá. 10 năm: 9 tín hiệu, mọi cách trade
+  đều lãi (+4,9 … +9,3R, WR 56–78%), bắt được lệnh mẫu 2019 (+4,2R) → đưa vào `&wave`.
+- Bot đầy đủ 10 năm ($100 cent, hold_tf): one_swing 460 lệnh +168.794$; one_swing_wave_tp (suất riêng, mẫu hình không
+  nêm + phá vùng đi ngang) 481 lệnh +327.465$ — lệnh chính giữ nguyên +337,4R, lệnh sóng 21 lệnh +31,3R (hai đáy 8 lệnh
+  +16,3R, VĐV ngược 3 lệnh +10,2R, phá vùng đi ngang 4 lệnh +4,6R, hai đỉnh 6 lệnh +0,2R).
+- Từ 2025-01: one_swing 173 lệnh +172.039$ (DD 67,7%); one_swing_wave_tp 177 lệnh +156.750$ (DD 70,6%) — lệnh chính
+  giữ nguyên +197,2R, lệnh sóng 4 lệnh +10,8R (phá vùng đi ngang 14/06/25 −1R); tiền thấp hơn do thứ tự lãi kép.
+- Người dùng: "bỏ bớt các mô hình giá, chỉ giữ rule giá sw gần s/r" → `&wave.kinds: []`, lệnh sóng = nén vào vùng
+  (`squeeze.trade`) + phá vùng đi ngang (`range`), SL sau vùng vừa phá 0,5 ATR D1, TP vùng kế tiếp, R:R ≥ 1,5, suất riêng.
+  Dò ngưỡng đi ngang (10 năm, chỉ đi ngang): mặc định 5 lệnh +3,6R | ≥ 2 chạm 13 lệnh +7,3R | ≥ 10 nến 6 lệnh +5,7R |
+  H4 9 lệnh +4,7R | vùng ≥ 3 chạm 1 lệnh −1R → giữ mặc định. Nén vào vùng qua bộ lọc bot: 71 lệnh +67,9R (WR 38%),
+  lãi 8/10 năm (2017 −5,3R, 2021 −12,2R).
+- Chỉ lệnh sóng ($100): 10 năm 76 lệnh E +0,94R PF 2,54 → $3.476 (DD 80%); từ 2025 11 lệnh E +3,2R → $1.147 (DD 10%).
+  Bot đầy đủ one_swing_wave_tp: 10 năm 519 lệnh +222.322$ (DD 98%) | từ 2025 182 lệnh +280.090$ (DD 71%); bot gốc
+  +168.794$ | +172.039$.
+- Dời SL cho lệnh sóng nén / đi ngang (chỉ lệnh sóng, $100, biến thể `hold_tf_d1` = hold_tf + D1; mới: `trade.trail_tf`):
+  10 năm (E/lệnh, tổng R, PF, tiền cuối, DD): TP vùng kế tiếp +0,94R 71R PF 2,54 $3.476 DD 80% | dời SL H4 +0,38R PF 1,69
+  $225 | dời SL D1 +1,05R 78R PF 2,52 WR 27% $1.038 DD 88% | chốt 1/2 + dời H4 +0,46R $516 | chốt 1/2 + dời D1 +1,02R
+  77R PF 2,73 $2.858 DD 84%. Từ 2025 (11 lệnh): TP +3,2R $1.147 | dời D1 +4,37R $1.038 | 1/2 + D1 +3,56R PF 14,3 $933.
+  Dời theo H4 quá chặt (bị quét sớm); dời theo D1 thêm R mỗi lệnh nhưng thắng ít hơn → tiền lãi kép thấp hơn TP.
+
+## 2026-12-03 — Đưa lệnh sóng (nén / đi ngang sát S/R) vào bot swing live
+- `bots.swing.method: one_swing_wave_tp`, `signal_days: 480` (vùng W1 52 tuần + D1 250 ngày). Bot live: TP cố định cho lệnh
+  `keep_tp` (trước đây live luôn gửi TP = 0), `exit_at` = lúc vào + `max_hold`, suất riêng theo `separate_groups` /
+  `group_limits` (đếm nhóm từ meta live_legs) — khớp playbook/portfolio.simulate. Kiểm tra OneEngine ngoài luồng trên cache:
+  200 ngày gần nhất ra 2 lệnh nén (R:R 4,4 và 2,5) có TP + hạn đóng đúng.
+- Bộ review hàng loạt 19 lệnh sóng (10 năm): 5 đi ngang, 5 nén thắng lớn, 4 nén phá giả, 3 nén lãi rồi về SL, 2 gần đây.
+
+
+## 2026-12-03 — Thử lọc lệnh phá vùng theo nhận xét review (chưa áp dụng cho bot)
+- 7 nhận xét bộ lệnh sóng (đều thua): "chưa phá hẳn" ×2, "phá không có nến xác nhận", "vùng này sw", "ngược xu hướng khung
+  lớn", "sai vùng S/R", "bị quét SL". Mới: `playbook/break_filter.py`, khối `reversal.break_filter` (mặc định tắt):
+  `confirm_closes` (N nến đóng ngoài vùng, vào ở nến xác nhận), `sideway` (tỉ lệ nến đóng trong vùng trước khi phá),
+  `trend` (EMA nhanh/chậm khung lớn cùng chiều). Lệnh bị lọc có meta `blocked` (unconfirmed / sideway / against_trend),
+  trang Đảo chiều hiện ở bộ lọc "Bị chặn"; giao diện đọc cờ `blocked` từ server thay vì ghi cứng.
+- Backtest cả bot $100 (cent, hold_tf). Trade nháp mọi tín hiệu sóng 10 năm (nén D1 / nén H4 / đi ngang, tổng R):
+  gốc 27·+1,62 / 51·+0,40 / 6·+0,43 = 66,8R | xác nhận 2 nến 30,5R | không đi ngang (20 nến, ≥20%) 59,2R |
+  xu hướng D1 EMA50/200 38,3R (E/lệnh cao nhất ~+0,98) | đi ngang + xu hướng 37,9R | cả 3 thấp nhất.
+  Tiền cả bot 10 năm: gốc +193.627$ | xác nhận +195.169$ | đi ngang +249.497$ | xu hướng +328.413$ | đi ngang + xu hướng
+  +269.751$ | cả 3 +125.166$. Từ 2025: gốc +280.090$ | đi ngang +214.105$ | xu hướng +222.420$ | đi ngang + xu hướng +186.070$.
+- Kết luận: chờ nến xác nhận làm kém đi (vào trễ, giá xấu). Lọc xu hướng / đi ngang tăng E mỗi lệnh nhưng bỏ nhiều lệnh lãi
+  (tổng R giảm), tiền 10 năm tăng nhưng từ 2025 giảm, mẫu 13–51 lệnh mỗi nhóm → không ổn định, chưa áp dụng.

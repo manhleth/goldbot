@@ -35,7 +35,7 @@ export interface Shape {
   /** kind "level": loại mức (vào / SL / TP). */
   tag?: LevelTag;
   /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn. */
-  marks?: { t: number; p: number; text?: string }[];
+  marks?: { t: number; p: number; text?: string; below?: boolean }[];
 }
 
 export interface ShapeStyle { color?: string; dash?: string; width?: number; opacity?: number }

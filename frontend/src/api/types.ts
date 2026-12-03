@@ -23,6 +23,7 @@ export interface LateSignal {
   chase_r: number | null; expires: string; reasons: string[]; checked_at: string | null;
 }
 export interface LateResult { id: string; key: string; ok: boolean; reason: string | null }
+export interface CloseResult { id: string; ticket: number; ok: boolean; reason: string | null }
 export interface Quote { bid: number; ask: number; spread_points: number }
 export interface Timeframes { bias: string[]; setup: string; trigger: string }
 
@@ -152,6 +153,9 @@ export interface Annotation {
 
 /** Lệnh/tín hiệu cần nhận xét: loại + journal (mode) + khóa (id hoặc ticket). */
 export interface ReviewItem { kind: "trade" | "leg" | "signal"; mode: string; key: number }
+/** Tín hiệu đảo chiều (trang "Đảo chiều"): không nằm trong journal nên gửi kèm tóm tắt để lưu cùng nhận xét. */
+export interface ReversalReviewItem { kind: "reversal"; mode: string; key: string; snapshot: Record<string, unknown> }
+export type AnnotationItem = ReviewItem | ReversalReviewItem;
 
 /** Dữ liệu chart nhận xét của một lệnh (thời gian Unix giây UTC). */
 export interface ReviewChartData {
@@ -166,6 +170,8 @@ export interface ReviewChartData {
   tp: number | null;
   target: number | null;
   exit_time: number | null;
+  /** lãi/lỗ tiền (ưu tiên hiện thay cho R) */
+  pnl?: number | null;
   exit_price: number | null;
   r: number | null;
   edges: [number, number, number, number][];
@@ -187,3 +193,84 @@ export interface BotSetup {
   breakout: number; edges: [number, number, number, number][];
 }
 export interface BotOverlays { method: string; sr: BotZone[]; trendlines: BotTrendline[]; setups: BotSetup[]; error?: string }
+
+/** Điều chỉnh xu hướng bằng tay (execution/manual_bias.py). */
+export interface BiasItem {
+  id: string; bot: string; block: "BUY" | "SELL" | "BOTH"; created_at: string;
+  release_above: number | null; release_below: number | null; expires: string | null;
+  note: string; source: string | null; ended_at: string | null; ended_by: string | null; active: boolean;
+}
+export interface BiasRequest {
+  bots: string[]; block: "BUY" | "SELL" | "BOTH"; release_above: number | null; release_below: number | null;
+  hours: number | null; note: string; source?: string | null;
+}
+export interface FeedChannel { name: string; from_config: boolean; posts: number; last_sync: string | null; last_error: string | null }
+export interface FeedPost {
+  channel: string; post_id: number; time: string; text: string; views: string | null; photos: number[]; photo_count: number;
+  analysis: FeedAnalysis | null;
+}
+export interface FeedAnalysis {
+  analyzed_at: string; channel_view: string; my_view: string; stance: "agree" | "disagree" | "neutral" | "not_analysis";
+  proposal: { block: "BUY" | "SELL" | "BOTH"; release_above: number | null; release_below: number | null; hours: number | null; note: string } | null;
+  levels: { kind: string; price: number; price2: number | null; label: string }[];
+  lessons: string[]; status: "pending" | "approved" | "dismissed";
+}
+
+/** Trang "Đảo chiều" (GET /api/reversals…). Thời gian: Unix giây UTC. */
+export interface ReversalOptions {
+  methods: { key: string; title: string }[];
+  default_method: string;
+  periods: number[];
+  default_period: number;
+  chart_tfs: string[];
+  /** bộ lệnh cần vẽ lại + nhận xét (config web.reversal_lab.review_set) */
+  review_set: { days: number | null; keys: string[] };
+}
+export interface ReversalSignal {
+  key: string; time: number; tf: string; kind: string; direction: "BUY" | "SELL";
+  entry: number; sl: number; extreme: number; line: number; target: number; tp: number; tp_source: string;
+  rr: number; sl_atr: number; status: string; status_label: string; blocked: boolean;
+  zone: [number, number] | null; choch: { tf: string; time: number }[];
+  edges: [number, number, number, number][]; breakout_time: number; reasons: string[];
+  /** trendline nén: lệnh phá vùng sau nén, hoặc nén ngược chiều đã chặn tín hiệu này */
+  squeeze: { line: [number, number, number, number]; touches: number; zone: [number, number] | null } | null;
+}
+export interface ReversalList {
+  method: string; title: string; days: number; items: ReversalSignal[]; data_end: number;
+  rules: { trade: Record<string, number>; zone: Record<string, unknown>; choch: unknown; kinds: string[]; timeframes: string[] };
+  variants: { entry: Record<string, string>; sl: Record<string, string>; tp: Record<string, string>; plan: string };
+}
+/** Một cách trade = một tài khoản mô phỏng: vốn đầu → vốn cuối. */
+export interface MoneyRow {
+  key: string; entry: string; sl: string; tp: string; signals: number; trades: number; missed: number; skipped: number;
+  winrate: number | null; wr_lo: number | null; wr_hi: number | null; start: number; end: number; return_pct: number;
+  min_equity: number; max_dd_pct: number; profit_factor: number | null;
+}
+export interface MoneyTrade {
+  pnl: number; reason: string; entry_time: number; exit_time: number; lot: number; entry: number; sl: number; tp: number | null;
+}
+export interface ReversalBacktest {
+  signals: number;
+  settings: { capital: number; risk_pct: number | null; risk_money: number | null; risk_mult: number; cent: boolean;
+    max_positions: number; max_hold: string; retest_bars: number };
+  rows: MoneyRow[];
+  /** cách trade → tín hiệu → lệnh đã khớp */
+  trades: Record<string, Record<string, MoneyTrade>>;
+}
+/** Lý do vào lệnh có số liệu (web/services/reversal_story.py). */
+export interface StoryCheck { key: string; title: string; ok: boolean; text: string; warn: string[] }
+export interface StoryPoint { t: number; p: number; text: string; below: boolean }
+export interface ReversalStory {
+  checks: StoryCheck[];
+  points: StoryPoint[];
+  touches: { tf: string; t: number; p: number; kind: string }[];
+  choch: { tf: string; time: number; bar_time: number; close: number; level: number | null; swing_time: number | null; broke: boolean }[];
+  tp_zone: [number, number] | null;
+  zones: [number, number][];
+}
+export interface ReversalChartData extends ReviewChartData {
+  zone: { low: number; high: number; from: number; to: number } | null;
+  choch: { tf: string; time: number }[];
+  story: ReversalStory;
+}
+export interface ReviewedRow { scope: string; verdict: string | null; updated_at: string }

@@ -145,3 +145,4 @@ body.resizing-column { cursor: row-resize; }
 .review-chart { position: relative; height: 460px; border-radius: 6px; overflow: hidden; }
 .chart-loading { position: absolute; left: 12px; top: 10px; z-index: 4; font-size: 11px; color: var(--muted);
   background: rgba(19, 23, 34, .85); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
+.analysis-box { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mantine-color-blue-6); background: var(--mantine-color-default-hover); border-radius: 4px; }

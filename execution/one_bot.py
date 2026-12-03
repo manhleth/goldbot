@@ -9,6 +9,8 @@ Chu kỳ (mỗi khi nến khung gốc đóng):
 6. tín hiệu bị lỡ còn hiệu lực (playbook/late_entry.py) → kv `late_candidates`; người dùng bấm "Vào lệnh" trên web →
    web ghi file yêu cầu `run/bot_<tên>.late.json` → bot kiểm tra lại ngay với giá hiện tại rồi mới vào, trả kết quả
    vào kv `late_result`.
+7. đóng tay: người dùng bấm "Đóng" ở bảng lệnh mở → web ghi `run/bot_<tên>.close.json` → bot đóng lệnh, trả kết quả vào
+   kv `close_result`, ghi trade với lý do thoát `manual`.
 Mọi lệnh đi qua MT5Broker._send → kiểm tra tài khoản DEMO trước mỗi lệnh.
 """
 from __future__ import annotations
@@ -28,12 +30,14 @@ from data.history import load_csv
 from data.mt5_source import MT5Source
 from execution.live import seconds_until_next_close
 from execution.live_store import LiveStore
-from execution import bot_settings
+from execution import bot_settings, manual_bias
 from execution.mt5_broker import BrokerError, DemoAccountRequired, MT5Broker
 from journal.db import Journal
 from playbook import chart_svg
 from playbook.late_entry import LateCheck
+from playbook.orders import Order
 from playbook.live_engine import Decision, OneEngine
+from playbook.portfolio import stack_reason
 from playbook.runner import load_playbook, signal_row
 from playbook.simulator import Outcome
 from risk.management import improves, trading_date
@@ -49,6 +53,11 @@ def bot_shutdown_file(root: Path, name: str) -> Path:
 def bot_late_file(root: Path, name: str) -> Path:
     """Yêu cầu vào lệnh trễ từ web: {"id": ..., "key": setup_key}."""
     return root / "run" / f"bot_{name}.late.json"
+
+
+def bot_close_file(root: Path, name: str) -> Path:
+    """Yêu cầu đóng tay một lệnh từ web: {"id": ..., "ticket": ...}."""
+    return root / "run" / f"bot_{name}.close.json"
 
 
 class OneBot:
@@ -69,6 +78,7 @@ class OneBot:
         self._stop_file = root / cfg["live"]["stop_file"]
         self._shutdown = bot_shutdown_file(root, name)
         self._late_file = bot_late_file(root, name)
+        self._close_file = bot_close_file(root, name)
         self._skew_warned = False
         self._charts = Path(self.bc["journal"]).parent / "charts" / f"live_{name}"
         p = {**self._pb["common"], **self._pb["methods"][self.bc["method"]]}
@@ -149,7 +159,10 @@ class OneBot:
             if self._shutdown.exists():
                 return True
             if self._late_file.exists():
-                self._late_request()
+                self._serve(self._late_file, "late_result", lambda req: self._enter_late(req.get("key"), self._now()))
+            if self._close_file.exists() and self._serve(self._close_file, "close_result",
+                                                         lambda req: self._close_manual(req.get("ticket"))):
+                self._sync_now()
             time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
         return self._shutdown.exists()
 
@@ -169,6 +182,7 @@ class OneBot:
         window = base[base["time"] >= now - pd.Timedelta(days=self.bc["signal_days"])].reset_index(drop=True)
         data, bars = engine.market(window, self.bc["base_tf"], now)
         self._sync(data)
+        self._refresh_bias(now)
         self._manage(data, bars, now)
         self._enter(data, t, now)
         self._publish_late(self._late_checks(data, bars, now))
@@ -183,10 +197,18 @@ class OneBot:
             result = self._broker.closed_result(leg["ticket"])
             if result is None:
                 continue
+            reason = leg.get("exit_reason") or result.reason  # "manual" đã ghi sẵn khi đóng tay qua web
             self._store.update_leg(leg["ticket"], status="closed", exit_price=result.price, exit_time=result.time,
-                                   exit_reason=result.reason, profit=result.profit)
+                                   exit_reason=reason, profit=result.profit)
             self._record_trade({**leg, "exit_price": result.price, "exit_time": result.time,
-                                "exit_reason": result.reason, "profit": result.profit}, data)
+                                "exit_reason": reason, "profit": result.profit}, data)
+
+    def _sync_now(self) -> None:
+        """Ghi ngay trade vừa đóng tay; lỗi thì chu kỳ kế tiếp tự đồng bộ lại."""
+        try:
+            self._sync(self._market(self._now())[0])
+        except Exception:  # noqa: BLE001
+            log.exception("[%s] Lỗi đồng bộ sau khi đóng tay", self.name)
 
     def _record_trade(self, leg: dict, data) -> None:
         d = int(leg["direction"])
@@ -216,12 +238,15 @@ class OneBot:
             d = Direction(int(leg["direction"]))
             if leg.get("exit_at") and now >= pd.Timestamp(leg["exit_at"]):
                 self._broker.close_position(pos)
-                log.info("[%s] %s: hết giờ trong ngày → đóng", self.name, leg["setup_key"])
+                log.info("[%s] %s: hết thời gian giữ lệnh → đóng", self.name, leg["setup_key"])
                 continue
             if not leg.get("trail"):
                 continue
             level = self._engine.trail_level(data, bars, leg["trail"], d, pd.Timestamp(leg["opened_at"]))
-            if level is None or not improves(d, level, pos.sl):
+            if level is None:
+                continue
+            level = self._broker.round_price(level)  # so sánh đúng mức gửi lên MT5 (lệch phần lẻ → 10025 No changes)
+            if not improves(d, level, pos.sl):
                 continue
             exit_price = bid if d == Direction.BUY else ask
             if (exit_price - level) * d > 0:
@@ -232,6 +257,16 @@ class OneBot:
             else:  # giá đã vượt mức SL mới (như backtest: thoát ở giá mở nến kế)
                 self._broker.close_position(pos)
                 log.info("[%s] %s: giá đã phá đỉnh/đáy %s → đóng", self.name, leg["setup_key"], leg["trail"])
+
+    def _refresh_bias(self, now: pd.Timestamp) -> None:
+        """Đánh dấu điều chỉnh xu hướng bằng tay đã hết hiệu lực (hết giờ / giá đóng cửa phá mốc) để web hiển thị."""
+        items, changed = manual_bias.refresh(manual_bias.load(self._journal), now, self._base)
+        if changed:
+            manual_bias.save(self._journal, items)
+            for item in items:
+                if item.get("ended_at") == now.isoformat():
+                    log.info("[%s] Điều chỉnh xu hướng %s (chặn %s) hết hiệu lực: %s", self.name, item["id"],
+                             item["block"], item["ended_by"])
 
     # ---------- vào lệnh ----------
     def _enter(self, data, t: pd.Timestamp, now: pd.Timestamp) -> None:
@@ -255,15 +290,41 @@ class OneBot:
             return "stop_file"
         if decision.order.time < t - step:
             return "stale_signal"  # tín hiệu cũ (vd bot vừa khởi động) → không tự đuổi theo; vào trễ bằng nút bấm
-        return self._limit_reason(t)
+        return self._limit_reason(t, decision.order)
 
-    def _limit_reason(self, t: pd.Timestamp) -> str | None:
-        """Giới hạn chung cho mọi lệnh mới: kill switch, số lệnh mở, số lệnh trong ngày."""
+    def _open_groups(self, positions: dict) -> dict[int, str | None]:
+        """Nhóm (meta `group`, vd lệnh sóng `reversal`) của từng vị thế đang mở, đọc từ live_legs."""
+        groups = {}
+        for leg in self._store.open_legs():
+            if leg["ticket"] in positions:
+                groups[leg["ticket"]] = (json.loads(leg["meta"]) if leg.get("meta") else {}).get("group")
+        return groups
+
+    def _limit_reason(self, t: pd.Timestamp, order: Order) -> str | None:
+        """Giới hạn chung cho mọi lệnh mới: kill switch, số lệnh mở (nhóm có suất riêng `separate_groups` chỉ bị giới
+        hạn bởi `group_limits`, như playbook/portfolio.simulate), nhồi lệnh cùng chiều, số lệnh trong ngày."""
         p = self._engine.p
+        direction = order.direction
         if self._stop_file.exists():
             return "stop_file"
-        if len(self._broker.positions()) >= p["max_positions"]:
+        positions = self._broker.positions()
+        groups = self._open_groups(positions)
+        separate = set(p.get("separate_groups") or ())
+        group = order.meta.get("group")
+        shared = [tk for tk in positions if groups.get(tk) not in separate]
+        if group not in separate and len(shared) >= p["max_positions"]:
             return "max_open_trades"
+        cap = (p.get("group_limits") or {}).get(group) if group else None
+        if cap is not None and sum(g == group for g in groups.values()) >= cap:
+            return f"max_open_{group}"
+        same = [(pos.sl - pos.price_open) * int(direction) >= 0 for pos in positions.values()
+                if self._broker.direction(pos) == direction]
+        stacked = stack_reason(p.get("stacking"), same)
+        if stacked:
+            return stacked
+        manual = manual_bias.block_reason(manual_bias.load(self._journal), direction.name, t, self._base)
+        if manual:
+            return manual  # người dùng đang chặn chiều này (điều chỉnh xu hướng bằng tay trên web)
         if p.get("max_per_day"):
             today = trading_date(t, self._cfg["sessions"])
             opened = [leg for leg in self._journal.rows("SELECT opened_at FROM live_legs")
@@ -293,37 +354,53 @@ class OneBot:
         self._journal.set_kv("late_candidates", json.dumps(
             {"checked_at": pd.Timestamp.now(tz="UTC").isoformat(), "items": valid}, ensure_ascii=False))
 
-    def _late_request(self) -> None:
-        """Xử lý yêu cầu vào lệnh trễ từ web, luôn trả kết quả (kể cả lỗi) để web không phải chờ hết giờ."""
+    # ---------- yêu cầu từ web (file run/bot_<tên>.*.json) ----------
+    def _serve(self, path: Path, kv: str, act: Callable[[dict], str | None]) -> bool:
+        """Xử lý một yêu cầu, luôn trả kết quả vào kv (kể cả lỗi) để web không phải chờ hết giờ; True = thành công."""
         try:
-            req = json.loads(self._late_file.read_text(encoding="utf-8"))
+            req = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             req = {}
-        self._late_file.unlink(missing_ok=True)
-        key = req.get("key")
+        path.unlink(missing_ok=True)
         try:
-            reason = self._enter_late(key, self._now())
+            reason = act(req)
         except Exception:  # noqa: BLE001 — báo lỗi về web, giữ bot sống
-            log.exception("[%s] Lỗi vào lệnh trễ %s", self.name, key)
-            reason = "late_error"
-        self._journal.set_kv("late_result", json.dumps({"id": req.get("id"), "key": key, "ok": reason is None,
-                                                        "reason": reason}))
-        log.info("[%s] Vào lệnh trễ %s: %s", self.name, key, "ĐÃ VÀO" if reason is None else reason)
+            log.exception("[%s] Lỗi xử lý %s %s", self.name, path.name, req)
+            reason = "request_error"
+        self._journal.set_kv(kv, json.dumps({**req, "ok": reason is None, "reason": reason}))
+        log.info("[%s] Yêu cầu %s %s: %s", self.name, path.name, req, "XONG" if reason is None else reason)
+        return reason is None
+
+    def _market(self, now: pd.Timestamp):
+        base = self._refresh_base(now)
+        window = base[base["time"] >= now - pd.Timedelta(days=self.bc["signal_days"])].reset_index(drop=True)
+        return self._engine.market(window, self.bc["base_tf"], now)
+
+    def _close_manual(self, ticket: int | None) -> str | None:
+        """Đóng tay một lệnh của bot (người dùng thấy lệnh không hợp lý); None = đã đóng, ngược lại mã lý do."""
+        if not any(leg["ticket"] == ticket for leg in self._store.open_legs()):
+            return "close_missing"
+        pos = self._ensure().positions().get(ticket)
+        if pos is None:
+            return "close_missing"  # vừa đóng trên MT5 (chạm SL) — chu kỳ kế tiếp ghi trade
+        if self._dry_run:
+            return "dry_run"
+        self._broker.close_position(pos, comment="manual")
+        self._store.update_leg(ticket, exit_reason="manual")
+        return None
 
     def _enter_late(self, key: str | None, now: pd.Timestamp) -> str | None:
         """Kiểm tra lại với dữ liệu + giá mới nhất rồi vào lệnh; trả None nếu đã vào, ngược lại mã lý do."""
         if self._late_rules() is None:
             return "late_disabled"
         self._ensure().ensure_demo()
-        base = self._refresh_base(now)
-        window = base[base["time"] >= now - pd.Timedelta(days=self.bc["signal_days"])].reset_index(drop=True)
-        data, bars = self._engine.market(window, self.bc["base_tf"], now)
+        data, bars = self._market(now)
         checks = self._late_checks(data, bars, now)
         self._publish_late(checks)
         found = next((c for c in checks if c.order.key == key), None)
         if found is None:
             return "late_missing"
-        reason = found.reason or self._limit_reason(base["close_time"].iat[-1])
+        reason = found.reason or self._limit_reason(self._base["close_time"].iat[-1], found.order)
         if reason:
             return reason
         note = f"Vào trễ bằng tay {now:%d/%m %H:%M} UTC, giá {found.price:.2f} (gốc {found.ref_entry:.2f})"
@@ -355,13 +432,14 @@ class OneBot:
         if volume <= 0:
             return False
         sl = price - int(d) * dist
+        tp = self._take_profit(order, price)
         kind = order.key.split(":")[1]
         if self._dry_run:
-            log.info("[%s] DRY-RUN: sẽ mở %s %s %.2f lot @ %.2f SL %.2f (rủi ro %.0f$)", self.name, d.name, kind,
-                     volume, price, sl, risk_money)
+            log.info("[%s] DRY-RUN: sẽ mở %s %s %.2f lot @ %.2f SL %.2f TP %s (rủi ro %.0f$)", self.name, d.name,
+                     kind, volume, price, sl, f"{tp:.2f}" if tp else "—", risk_money)
             return False
         try:
-            ticket = self._broker.market_order(d, volume, sl, None, f"{self.bc['comment']}|{kind}")
+            ticket = self._broker.market_order(d, volume, sl, tp, f"{self.bc['comment']}|{kind}")
         except BrokerError:
             log.exception("[%s] Không gửi được lệnh %s", self.name, order.key)
             return False
@@ -369,11 +447,11 @@ class OneBot:
         entry = float(pos.price_open) if pos is not None else price
         leg = {
             "ticket": ticket, "run_id": self._run_id, "setup_key": order.key, "setup": kind, "leg": "single",
-            "direction": int(d), "volume": volume, "entry": entry, "initial_sl": sl, "sl": sl, "tp": None,
+            "direction": int(d), "volume": volume, "entry": entry, "initial_sl": sl, "sl": sl, "tp": tp,
             "tp1": None, "tp2": None, "invalidation": None, "zone_low": None, "zone_high": None, "bias": "",
             "score": 0, "reasons": list(order.reasons), "spread_entry": (ask - bid) / spec.point, "news": "none",
             "opened_at": now, "status": "open", "mae": 0.0, "mfe": 0.0, "meta": json.dumps(order.meta),
-            "exit_at": order.exit_at.isoformat() if order.exit_at is not None else None,
+            "exit_at": self._exit_at(order, now),
             "trail": order.trail.split("@")[1] if order.trail else None, "bot": self.name,
         }
         leg["chart"] = self._chart({**leg, "reasons": json.dumps(leg["reasons"])}, data, now, entry, 0.0)
@@ -381,6 +459,23 @@ class OneBot:
         log.info("[%s] Đã mở %s %s %.2f lot @ %.2f SL %.2f (rủi ro %.0f$, ticket %d) — %s", self.name, d.name, kind,
                  volume, entry, sl, risk_money, ticket, " · ".join(order.reasons))
         return True
+
+    @staticmethod
+    def _take_profit(order: Order, price: float) -> float | None:
+        """TP cố định của lệnh tự đặt TP (meta `keep_tp`, vd lệnh sóng): tuyệt đối hoặc `tp_dist` tính từ giá vào —
+        giống OrderSimulator. Lệnh gồng (biến thể bỏ TP) → None."""
+        d = int(order.direction)
+        if order.tp is not None and (order.tp - price) * d > 0:
+            return float(order.tp)
+        if order.meta.get("keep_tp") and order.tp_dist:
+            return float(price + d * order.tp_dist)
+        return None
+
+    @staticmethod
+    def _exit_at(order: Order, now: pd.Timestamp) -> str | None:
+        """Giờ đóng bắt buộc: `exit_at` của lệnh, hoặc lúc vào + `max_hold` (vd lệnh sóng giữ tối đa N ngày)."""
+        ends = [x for x in (order.exit_at, now + order.max_hold if order.max_hold is not None else None) if x is not None]
+        return min(ends).isoformat() if ends else None
 
     def _capital(self) -> float:
         """Vốn riêng của bot (execution/bot_settings.py): vốn đặt tay trên giao diện, hoặc equity ban đầu × phần vốn;

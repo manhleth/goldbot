@@ -1,13 +1,15 @@
 """Ứng dụng web local (FastAPI + giao diện React đã build trong web/static/dist)."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from web.routes import backtest, journal, market, news, overlays, review, settings, status
+from web.routes import (backtest, bias, feeds, journal, market, news, overlays, review, reversals, settings,
+                        status)
 from web.state import AppState
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -18,9 +20,17 @@ MISSING_BUILD = """<!doctype html><meta charset="utf-8"><title>GoldBot</title>
 
 
 def create_app(root: Path, config_path: Path) -> FastAPI:
-    app = FastAPI(title="GoldBot", docs_url="/api/docs", redoc_url=None)
-    app.state.app_state = AppState(root, config_path)
-    for module in (status, market, journal, backtest, news, settings, review, overlays):
+    state = AppState(root, config_path)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if state.cfg["feeds"].get("auto_sync", True):
+            state.feed_syncer.start()  # đọc channel Telegram định kỳ (chỉ để người dùng xem plan)
+        yield
+
+    app = FastAPI(title="GoldBot", docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
+    app.state.app_state = state
+    for module in (status, market, journal, backtest, news, settings, review, overlays, bias, feeds, reversals):
         app.include_router(module.router)
     STATIC.mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

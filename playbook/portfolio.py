@@ -18,11 +18,32 @@ class Limits:
     risk_pct: float | None = None      # % equity rủi ro mỗi lệnh; None = số tiền cố định của simulator
     initial_equity: float = 1000.0
     risk_caps: tuple = ()              # chặn % rủi ro theo mốc vốn: ((vốn ≥ X$, % tối đa), ...)
+    stacking: str | None = None        # lệnh cùng chiều: None/"all" = vào thêm tự do | "protected" | "none" (stack_reason)
+    group_limits: tuple = ()           # ((nhóm meta["group"], số lệnh mở tối đa của nhóm), ...)
+    separate: tuple = ()               # nhóm có suất riêng: không tính vào / không bị chặn bởi max_positions (chỉ group_limits)
 
     @classmethod
     def from_params(cls, p: Mapping) -> "Limits":
         caps = tuple(tuple(c) for c in (p.get("risk_caps") or []))
-        return cls(p["max_positions"], p.get("max_per_day"), p.get("risk_pct"), p["initial_equity"], caps)
+        groups = tuple((g, int(n)) for g, n in (p.get("group_limits") or {}).items())
+        return cls(p["max_positions"], p.get("max_per_day"), p.get("risk_pct"), p["initial_equity"], caps,
+                   p.get("stacking"), groups, tuple(p.get("separate_groups") or ()))
+
+    def group_cap(self, group: str | None) -> int | None:
+        return dict(self.group_limits).get(group) if group else None
+
+
+def stack_reason(policy: str | None, same_dir_protected: list[bool]) -> str | None:
+    """Chống nhồi lệnh cùng chiều (một cú phá sinh nhiều lệnh → thắng/thua cả chùm).
+    `same_dir_protected`: với mỗi lệnh cùng chiều đang mở, SL đã ở hòa vốn hoặc tốt hơn chưa.
+    "none" = không mở thêm khi còn lệnh cùng chiều; "protected" = chỉ thêm khi mọi lệnh cùng chiều đã hết rủi ro."""
+    if not same_dir_protected or policy in (None, "all"):
+        return None
+    if policy == "none":
+        return "same_direction_open"
+    if policy == "protected":
+        return None if all(same_dir_protected) else "same_direction_at_risk"
+    raise ValueError(f"stacking không hợp lệ: {policy}")
 
 
 def _money(outcome: Outcome, spec: SymbolSpec) -> float:
@@ -42,11 +63,24 @@ def simulate(orders: list[Order], sim: OrderSimulator, limits: Limits, spec: Sym
             continue
         busy = [o for o in busy if o.end is not None and o.end > start]
         day = trading_date(start, sessions_cfg)
-        if len(busy) >= limits.max_positions:
+        group = order.meta.get("group")
+        own = group in limits.separate  # suất riêng: chỉ giới hạn theo nhóm
+        shared = [o for o in busy if o.order.meta.get("group") not in limits.separate]
+        if not own and len(shared) >= limits.max_positions:
             outcomes.append(Outcome(order, "skipped", "max_open_trades"))
+            continue
+        cap = limits.group_cap(group)
+        if cap is not None and sum(o.order.meta.get("group") == group for o in busy) >= cap:
+            outcomes.append(Outcome(order, "skipped", f"max_open_{group}"))
             continue
         if limits.max_per_day is not None and per_day[day] >= limits.max_per_day:
             outcomes.append(Outcome(order, "skipped", "max_trades_per_day"))
+            continue
+        same = [o.protected_at is not None and o.protected_at <= start for o in busy
+                if o.status == "filled" and o.order.direction == order.direction]
+        stacked = stack_reason(limits.stacking, same)
+        if stacked:
+            outcomes.append(Outcome(order, "skipped", stacked))
             continue
         risk_money = None
         if limits.risk_pct is not None:

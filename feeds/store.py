@@ -22,7 +22,16 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE TABLE IF NOT EXISTS media (
     channel TEXT, post_id INTEGER, idx INTEGER, url TEXT, path TEXT, PRIMARY KEY (channel, post_id, idx)
 );
+CREATE TABLE IF NOT EXISTS channels (
+    name TEXT PRIMARY KEY, added_at TEXT, last_sync TEXT, last_error TEXT
+);
+CREATE TABLE IF NOT EXISTS analyses (
+    channel TEXT, post_id INTEGER, analyzed_at TEXT, channel_view TEXT, my_view TEXT, stance TEXT, proposal TEXT,
+    levels TEXT, lessons TEXT, status TEXT, PRIMARY KEY (channel, post_id)
+);
 """
+ANALYSIS_COLS = ("channel_view", "my_view", "stance", "proposal", "levels", "lessons")
+JSON_COLS = ("proposal", "levels", "lessons")
 
 
 class FeedStore:
@@ -88,3 +97,88 @@ class FeedStore:
     def add_media(self, channel: str, post_id: int, idx: int, url: str, path: str) -> None:
         self._conn.execute("INSERT OR REPLACE INTO media VALUES (?,?,?,?,?)", [channel, post_id, idx, url, path])
         self._conn.commit()
+
+    # ---------- channel người dùng thêm trên web (cộng với feeds.channels trong config) ----------
+    def channels(self) -> list[dict]:
+        cur = self._conn.execute("SELECT name, added_at, last_sync, last_error FROM channels ORDER BY added_at")
+        return [dict(zip(("name", "added_at", "last_sync", "last_error"), row)) for row in cur]
+
+    def add_channel(self, name: str) -> None:
+        self._conn.execute("INSERT OR IGNORE INTO channels (name, added_at) VALUES (?, ?)",
+                           [name, pd.Timestamp.now(tz="UTC").isoformat()])
+        self._conn.commit()
+
+    def remove_channel(self, name: str) -> None:
+        self._conn.execute("DELETE FROM channels WHERE name = ?", [name])
+        self._conn.commit()
+
+    def mark_sync(self, name: str, error: str | None) -> None:
+        self._conn.execute("INSERT OR IGNORE INTO channels (name, added_at) VALUES (?, ?)",
+                           [name, pd.Timestamp.now(tz="UTC").isoformat()])
+        self._conn.execute("UPDATE channels SET last_sync = ?, last_error = ? WHERE name = ?",
+                           [pd.Timestamp.now(tz="UTC").isoformat(), error, name])
+        self._conn.commit()
+
+    def recent(self, channels: list[str], limit: int, before: str | None = None) -> list[dict]:
+        """Bài mới nhất của các channel (kèm đường dẫn ảnh đã tải), mới trước."""
+        if not channels:
+            return []
+        marks = ",".join("?" * len(channels))
+        sql = f"SELECT channel, post_id, time, text, photos, views FROM posts WHERE channel IN ({marks})"
+        params: list = list(channels)
+        if before:
+            sql += " AND time < ?"
+            params.append(before)
+        rows = self._conn.execute(sql + " ORDER BY time DESC LIMIT ?", params + [limit]).fetchall()
+        media = {(c, p, i) for c, p, i in self._conn.execute(
+            f"SELECT channel, post_id, idx FROM media WHERE channel IN ({marks})", channels)}
+        return [{"channel": c, "post_id": p, "time": t, "text": text, "views": v,
+                 "photos": [i for i in range(len(json.loads(photos))) if (c, p, i) in media],
+                 "photo_count": len(json.loads(photos))} for c, p, t, text, photos, v in rows]
+
+    # ---------- nhận xét bài (Claude đọc local qua `main.py feeds-digest` → `feeds-analysis --import`) ----------
+    def save_analyses(self, rows: list[dict]) -> int:
+        """rows: {channel, post_id, channel_view, my_view, stance, proposal, levels, lessons}; ghi đè, trạng thái pending
+        (giữ trạng thái đã duyệt/bỏ nếu bài đã có nhận xét)."""
+        now = pd.Timestamp.now(tz="UTC").isoformat()
+        for r in rows:
+            old = self._conn.execute("SELECT status FROM analyses WHERE channel = ? AND post_id = ?",
+                                     [r["channel"], int(r["post_id"])]).fetchone()
+            values = [json.dumps(r.get(c), ensure_ascii=False) if c in JSON_COLS else r.get(c) for c in ANALYSIS_COLS]
+            self._conn.execute("INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?,?,?,?,?)",
+                               [r["channel"], int(r["post_id"]), now, *values, old[0] if old else "pending"])
+        self._conn.commit()
+        return len(rows)
+
+    def analyses(self, keys: list[tuple[str, int]]) -> dict[tuple[str, int], dict]:
+        out = {}
+        for channel, post_id in keys:
+            row = self._conn.execute("SELECT analyzed_at, channel_view, my_view, stance, proposal, levels, lessons, status "
+                                     "FROM analyses WHERE channel = ? AND post_id = ?", [channel, post_id]).fetchone()
+            if row:
+                item = dict(zip(("analyzed_at", *ANALYSIS_COLS, "status"), row))
+                out[(channel, post_id)] = {k: json.loads(v) if k in JSON_COLS and v else v for k, v in item.items()}
+        return out
+
+    def set_analysis_status(self, channel: str, post_id: int, status: str) -> None:
+        self._conn.execute("UPDATE analyses SET status = ? WHERE channel = ? AND post_id = ?", [status, channel, post_id])
+        self._conn.commit()
+
+    def unanalyzed(self, channels: list[str], since: pd.Timestamp) -> list[dict]:
+        """Bài từ `since` chưa có nhận xét, cũ trước (để đọc theo thứ tự thời gian)."""
+        marks = ",".join("?" * len(channels))
+        rows = self._conn.execute(
+            f"SELECT p.channel, p.post_id, p.time, p.text FROM posts p LEFT JOIN analyses a "
+            f"ON a.channel = p.channel AND a.post_id = p.post_id WHERE p.channel IN ({marks}) AND p.time >= ? "
+            f"AND a.post_id IS NULL ORDER BY p.time", [*channels, since.isoformat()]).fetchall()
+        media = {}
+        for c, p, path in self._conn.execute(f"SELECT channel, post_id, path FROM media WHERE channel IN ({marks}) "
+                                             f"ORDER BY idx", channels):
+            media.setdefault((c, p), []).append(path)
+        return [{"channel": c, "post_id": p, "time": t, "text": text, "images": media.get((c, p), [])}
+                for c, p, t, text in rows]
+
+    def media_path(self, channel: str, post_id: int, idx: int) -> str | None:
+        row = self._conn.execute("SELECT path FROM media WHERE channel = ? AND post_id = ? AND idx = ?",
+                                 [channel, post_id, idx]).fetchone()
+        return row[0] if row else None

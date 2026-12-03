@@ -49,6 +49,7 @@ class TrendlineSeries:
     line_id: dict[Direction, np.ndarray]  # mã đường (vị trí điểm thứ hai) để đếm số lần vào lệnh mỗi đường
     breaks: list[LineBreak]
     active: dict[Direction, Line | None] | None = None  # đường còn hiệu lực ở nến cuối (để vẽ)
+    history: dict[Direction, list] | None = None         # đường hiệu lực tại từng nến (None nếu không có)
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,7 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
     pivots: dict[Direction, list[int]] = {d: [] for d in sides}
     active: dict[Direction, Line | None] = {d: None for d in sides}
     breaks: list[LineBreak] = []
+    history: dict[Direction, list] = {d: [None] * n for d in sides}
     prices = {Direction.BUY: lows, Direction.SELL: highs}
     masks = {Direction.BUY: is_low, Direction.SELL: is_high}
     for k in range(n):
@@ -136,6 +138,7 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
                 active[side] = None
                 continue
             value[side][k], line_id[side][k], slope[side][k] = v, line.i2, line.slope
+            history[side][k] = line
             if line.channel is not None:
                 channel[side][k] = v + side * line.channel
-    return TrendlineSeries(value, slope, channel, line_id, breaks, dict(active))
+    return TrendlineSeries(value, slope, channel, line_id, breaks, dict(active), history)

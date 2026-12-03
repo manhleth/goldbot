@@ -223,7 +223,7 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
   const marksOf = (s: Shape, color: string) => s.marks?.map((m, i) => {
     const p = toPx(m);
     if (!p) return null;
-    const below = m.text?.startsWith("Đáy");
+    const below = m.below ?? m.text?.startsWith("Đáy");
     return (
       <g key={`m${i}`}>
         <circle cx={p.x} cy={p.y} r={5} fill="none" stroke={color} strokeWidth={1.5} />

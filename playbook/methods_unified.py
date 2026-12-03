@@ -36,6 +36,7 @@ from core.types import Direction
 from playbook import indicators as ind
 from playbook.common import MarketData
 from playbook.methods_box import xau05
+from playbook.methods_trendline import tl_bounce
 from playbook.orders import Order, Signals
 from playbook.patterns import patterns
 from playbook.channel_regime import apply_channel
@@ -44,7 +45,10 @@ from playbook.macro import apply_macro, macro_series
 from playbook.regime import apply_regime_exit
 from playbook.rsi_course import apply_rsi_filters
 from playbook.retest import retest
+from playbook.reversal_zone import apply_regime, atr_lookup, regimes, reversal_signals, trade_orders
 from playbook.sr_reversal import sr_reversal
+from playbook.tl_zone import tl_zone
+from playbook.trend_strength import apply_trend_strength
 from playbook.sr_zones import apply_sr, bounce, build_book
 from playbook.tl_scales import tl_retest
 from playbook.trend_structure import structure_trend
@@ -181,6 +185,21 @@ def _session_exit(orders: list[Order], tz: str, rules: dict) -> list[Order]:
     return out
 
 
+def _reversal(data: MarketData, p: dict, orders: list[Order], trend: pd.DataFrame | None
+              ) -> tuple[list[Order], list[Order]]:
+    """(lệnh chính sau trạng thái xu hướng mới, lệnh đảo chiều)."""
+    rc = p["reversal"]
+    since = p["patterns"].get("scan_since")
+    book = build_book(data, rc["zones"])
+    signals = reversal_signals(data, rc, p["code"], since, book)
+    if rc.get("regime"):
+        orders, _ = apply_regime(orders, regimes(signals, data, trend, rc["regime"]))
+    if not rc.get("trade"):
+        return orders, signals
+    atr_of = atr_lookup(data, rc["patterns"]["timeframes"], rc["patterns"]["atr"])
+    return orders, trade_orders(signals, rc["trade"], book, atr_of)
+
+
 def unified(data: MarketData, p: dict) -> Signals:
     orders: list[Order] = []
     if "patterns" in p["triggers"]:
@@ -194,14 +213,27 @@ def unified(data: MarketData, p: dict) -> Signals:
     if "zone_bounce" in p["triggers"]:
         orders += bounce(data, book, {**p["sr"]["bounce"], "atr": p["sr"]["atr"]}, p["code"],
                          p["patterns"].get("scan_since"))
+    if "tl_bounce" in p["triggers"]:  # bật trendline đơn thuận chiều đường (playbook/methods_trendline.tl_bounce)
+        tb = p["tl_bounce"]
+        for tf in tb["timeframes"]:
+            found = tl_bounce(data, {**tb, "line_tf": tf, "tf": tf, "code": p["code"]}).orders
+            orders += _rekey(found, p["code"], f"tl_bounce@{tf}")
     if "sr_reversal" in p["triggers"]:  # đảo chiều tại vùng S/R mạnh W1/D1 (playbook/sr_reversal.py)
         orders += sr_reversal(data, p["sr_reversal"], p["code"], p["patterns"].get("scan_since"))
     orders.sort(key=lambda o: o.time)
     trend = _trend(data, p["trend_filter"]) if p["trend_filter"] else None
-    if trend is not None:
-        orders = _aligned(orders, trend, p["trend_filter"].get("mode", "with"))
+    reversals: list[Order] = []
+    if "reversal" in p["triggers"]:  # đảo chiều bổ sung (playbook/reversal_zone.py, docs/methods/REVERSAL.md)
+        orders, reversals = _reversal(data, p, orders, trend)
+    if trend is not None:  # lệnh trong trạng thái xu hướng mới sau đảo chiều không qua lọc EMA
+        regime = [o for o in orders if o.meta.get("regime")]
+        orders = sorted(regime + _aligned([o for o in orders if not o.meta.get("regime")], trend,
+                                          p["trend_filter"].get("mode", "with")), key=lambda o: o.time)
     if "retest" in p["triggers"]:  # chiều theo cấu trúc khung lớn riêng (playbook/retest.py), không qua lọc EMA
         orders = sorted(orders + retest(data, p["patterns"], p["retest"], p["code"]),
+                        key=lambda o: o.time)
+    if "tl_zone" in p["triggers"]:  # sóng hồi: chạm vùng W1/D1 rồi phá trendline ngược chiều (playbook/tl_zone.py)
+        orders = sorted(orders + tl_zone(data, p["tl_zone"], p["code"], p["patterns"].get("scan_since")),
                         key=lambda o: o.time)
     if "tl_retest" in p["triggers"]:  # phá trendline đa tỉ lệ + retest (playbook/tl_scales.py): chiều = chiều phá
         orders = sorted(orders + tl_retest(data, p["tl_scales"], p["code"]), key=lambda o: o.time)
@@ -212,6 +244,8 @@ def unified(data: MarketData, p: dict) -> Signals:
     macro = macro_series(data, p["macro"]) if p.get("macro") else None
     if macro is not None:
         orders = apply_macro(orders, macro, p["macro"])
+    if p.get("trend_strength"):  # chỉ vào khi xu hướng khung lớn rõ ràng (playbook/trend_strength.py)
+        orders = apply_trend_strength(orders, data, p["trend_strength"])
     if p.get("rsi_course"):
         orders = apply_rsi_filters(orders, data, p["rsi_course"])
     if p.get("regime_exit"):
@@ -221,6 +255,9 @@ def unified(data: MarketData, p: dict) -> Signals:
     if p.get("profit_lock"):
         steps = tuple((float(t), float(r)) for t, r in p["profit_lock"])
         orders = [dataclasses.replace(o, lock_steps=steps) for o in orders]
+    if reversals:  # lệnh đảo chiều không qua các bộ lọc của lệnh chính; trùng nến + chiều → giữ lệnh chính
+        taken = {(o.time, o.direction) for o in orders}
+        orders = sorted(orders + [o for o in reversals if (o.time, o.direction) not in taken], key=lambda o: o.time)
     if p.get("intraday"):
         orders = _intraday(orders, data.timezone, p["intraday"])
     if p.get("session_exit"):

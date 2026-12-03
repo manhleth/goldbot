@@ -8,7 +8,9 @@ import { TopBar } from "./components/layout/TopBar";
 import { TradesTable } from "./components/trades/TradesTable";
 import { ChartPage } from "./pages/ChartPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { ReversalPage } from "./pages/ReversalPage";
 import { StatsPage } from "./pages/StatsPage";
+import { TelegramPage } from "./pages/TelegramPage";
 import { useUi, type Page } from "./state/ui";
 
 const PAGES: Record<Page, () => ReactNode> = {
@@ -17,6 +19,8 @@ const PAGES: Record<Page, () => ReactNode> = {
   trades: () => <Panel title="Lịch sử lệnh"><TradesTable /></Panel>,
   signals: () => <StatsPage />,  // trang cũ (giá trị đã lưu trong trình duyệt) → tín hiệu nằm dưới Thống kê
   stats: () => <StatsPage />,
+  reversal: () => <ReversalPage />,
+  telegram: () => <TelegramPage />,
   backtest: () => <Panel title="Backtest"><BacktestPanel /></Panel>,
   config: () => <Panel title="Cấu hình"><ConfigPanel /></Panel>,
   logs: () => <Panel title="Nhật ký"><LogsPanel /></Panel>,

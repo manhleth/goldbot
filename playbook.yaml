@@ -20,6 +20,10 @@ variants:                    # quản lý lệnh dùng chung, chọn bằng --va
     title: "gồng theo đỉnh/đáy khung mẫu hình"
     take_profit: false
     trail: { tf: [M5, M15, M30, H1, H2, H4], swing: 3, buffer_atr: 0.2, atr: 14 }   # mỗi lệnh dời SL theo khung mẫu hình của nó
+  hold_tf_d1:
+    title: "gồng theo đỉnh/đáy khung mẫu hình (+ D1 cho lệnh chọn trail_tf D1)"
+    take_profit: false
+    trail: { tf: [M5, M15, M30, H1, H2, H4, D1], swing: 3, buffer_atr: 0.2, atr: 14 }
   hold_d1:
     title: "gồng theo đỉnh/đáy D1"
     take_profit: false
@@ -315,6 +319,23 @@ methods:
       kinds: [flag, triangle_break, channel_break, neckline_break]
       pierce_atr: 1.0        # râu swing được xuyên cạnh tới 1 ATR (trendline cắt qua râu, chỉ đóng cửa mới làm hỏng đường)
       edge_pick: [touches, newest]   # quét cả cạnh nhiều điểm chạm nhất lẫn cạnh mới nhất, gộp tín hiệu (2026-11-25)
+    triggers: [patterns, tl_bounce]   # + bật trendline đơn thuận chiều đường (người dùng chốt 2026-12-01)
+    tl_bounce: &tlb          # playbook/methods_trendline.tl_bounce; khoá lệnh tl_bounce@<khung>, qua lọc EMA H4/vĩ mô/S/R/học
+      timeframes: [H2, H4]   # khung vẽ trendline = khung nến xác nhận
+      trend_tf: null         # chiều theo chính trendline (đường nối đáy đi lên → BUY) + lọc EMA50/200 H4 của bot
+      swing: 3
+      max_pivots: 8
+      min_touches: 3         # trendline cần ≥ 3 đáy/đỉnh chạm (2 chạm: nhiều lãi hơn nhưng DD 24R, chưa bật)
+      touch_tol_atr: 0.3
+      channel_min_touches: 2
+      require_channel: false
+      break_atr: 0.2
+      touch_atr: 0.2         # giá cách đường ≤ 0.2 × ATR = chạm
+      atr: 14
+      sl_buffer_atr: 0.2     # SL dưới min(đáy nến, đường) − 0.2 × ATR
+      tp_r: 2.0              # biến thể hold_tf bỏ TP, gồng theo đỉnh/đáy
+      max_entries_per_line: 1
+      min_body_atr: 0.0      # phản ứng: nến bật cùng màu đóng cửa ngoài đường; thân ≥ 0.3 ATR làm swing kém đi (+288R so với +308R)
     macro:                   # vĩ mô theo cú phá mẫu hình DÀI HẠN có xác nhận (playbook/macro.py), người dùng chốt 2026-11-26
       mode: block_against    # sau cú phá dài hạn: bỏ lệnh ngược chiều (kênh D1 đang chạy được ưu tiên — hiện tắt)
       frames:
@@ -337,6 +358,11 @@ methods:
       timeframes: [H1]       # chỉ giao dịch khung H1 trở lên (người dùng 2026-11-25); M15 bỏ
       swing: { H1: 3 }
       kinds: [flag, triangle_break, channel_break, neckline_break]
+    triggers: [patterns, tl_bounce]   # + bật trendline đơn (người dùng chốt 2026-12-01)
+    tl_bounce:
+      <<: *tlb
+      timeframes: [H1]
+      min_body_atr: 0.3      # phản ứng mạnh: thân nến bật ≥ 0.3 ATR (DD 23.5R → 18.4R, lãi gần như giữ nguyên)
     sr:                      # vùng hỗ trợ/kháng cự cứng (playbook/sr_zones.py), người dùng chốt 2026-11-25
       timeframes:            # vùng hết hiệu lực khi lần chạm gần nhất cũ hơn max_age nến
         D1: { swing: 2, lookback: 250, max_age: 120 }
@@ -350,6 +376,9 @@ methods:
     # giữ lệnh trong tuần, đóng hết 15:30 NY thứ Sáu (người dùng chốt 2026-11-27; từng năm 2020–2026 cùng lọc S/R:
     # +120R, 3 năm lỗ nhỏ, so với đóng trong ngày +53R, 4 năm lỗ)
     weekend: { day_start: "17:00", last_entry: "14:30", flat: "15:30" }   # giờ New York; thứ Sáu sàn đóng sớm 15:55
+    # chỉ vào khi D1 có xu hướng (ADX14 nến D1 đã đóng ≥ 20), playbook/trend_strength.py — người dùng chốt 2026-12-01.
+    # Mô phỏng tiền cent $50: 2020→ $4.216 → $4.614, sụt 81% → 57%; 2024→ $4.175 → $3.945, sụt 63% → 34%
+    trend_strength: { tf: D1, adx: { period: 14, min: 20 } }
 
   one_day_intraday:          # so sánh: đóng hết 16:30 NY mỗi ngày (từng năm 2020–2026: +53R, 4 năm lỗ)
     <<: *day
@@ -437,3 +466,264 @@ methods:
     triggers: [tl_retest]
     tl_scales: *tls
 
+
+  # ---- LỆNH ĐẢO CHIỀU BỔ SUNG (docs/methods/REVERSAL.md, playbook/reversal_zone.py) — chỉ để so sánh, chưa bật live.
+  # Mẫu hình đảo chiều + cực trị tại vùng S/R W1/D1 + CHoCH H4/D1; SL/TP cố định, không qua lọc EMA/vĩ mô/học.
+  one_swing_rev:
+    <<: *swing
+    title: "SWING + lệnh đảo chiều (không trạng thái xu hướng mới)"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }   # tối đa 1 lệnh đảo chiều mở cùng lúc (vẫn tính vào max_positions)
+    reversal: &rev
+      kinds: [double_top, double_bottom, head_shoulders, inv_head_shoulders, wedge_break]
+      zones:                 # vùng S/R mạnh: cụm swing W1 + D1 (playbook/sr_zones.build_book)
+        timeframes:
+          W1: { swing: 2, lookback: 52, max_age: 26 }
+          D1: { swing: 2, lookback: 250, max_age: 120 }
+        atr: 14
+        tol_atr: 0.5
+        min_touches: 2
+      zone: { mode: require, near_atr: 0.5 }   # cực trị mô hình trong vùng ± 0.5 ATR vùng
+      choch:                 # CHoCH cấu trúc swing ở ít nhất một khung, trong max_bars nến gần nhất
+        timeframes:
+          H4: { swing: 3, max_bars: 30 }
+          D1: { swing: 2, max_bars: 10 }
+      squeeze:               # nén vào vùng (người dùng 2026-12-02, playbook/zone_squeeze.py); null = tắt
+        block: true          # chặn lệnh đảo chiều ngược hướng nén tại cùng vùng (đáy cao dần ép kháng cự → không SELL)
+        trade: true          # vào lệnh khi nến đóng phá vùng theo hướng nén
+        swing: null          # null = swing của patterns
+        line: { min_touches: 2, touch_tol_atr: 0.3, max_pivots: 8, break_atr: 0.2 }
+        near_atr: 3.0        # mép vùng cách trendline ≤ N × ATR khung (bị ép)
+        touch_atr: 0.3       # trong lúc nén giá đã chạm vùng (± N × ATR)
+        break_atr: 0.2       # nến đóng vượt mép xa của vùng quá N × ATR
+        sl_buffer_atr: 0.2   # SL ngoài đáy (BUY) / đỉnh (SELL) gần nhất của nhịp nén
+      trade:
+        max_sl_atr: 3.0      # bỏ nếu SL (ngoài cực trị + 0.2 ATR) xa hơn 3 ATR
+        zone_buffer_atr: 0.1 # TP lùi trước mép vùng S/R 0.1 ATR
+        min_rr: 1.5          # TP = gần hơn giữa chiều cao mô hình và vùng S/R; R:R < 1.5 → bỏ
+        max_hold_bars: 30    # đóng sau 30 nến khung mẫu hình nếu chưa chạm SL/TP
+        risk_mult: 0.5       # rủi ro = 1/2 lệnh chính
+      regime: null
+      patterns:
+        <<: *pat
+        timeframes: [H2, H4]
+        swing: { H2: 3, H4: 3 }
+        pierce_atr: 1.0
+        sl_extreme_atr: 0.2    # SL ngoài đỉnh/đáy mô hình
+        dt_min_gap: 5          # hai đỉnh cách nhau ≥ N nến
+        dt_tol_atr: 0.5        # hai đỉnh chênh ≤ N × ATR
+        hs_head_atr: 0.5       # đầu cao hơn vai ≥ N × ATR
+        hs_shoulder_atr: 1.0   # hai vai chênh ≤ N × ATR
+        max_break_bars: 30     # phá neckline trong N nến sau đỉnh/vai cuối
+
+  one_swing_rev_regime:
+    <<: *swing
+    title: "SWING + lệnh đảo chiều + xu hướng mới sau đảo chiều"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    reversal: { <<: *rev, regime: { max_days: 20 } }   # lệnh chính theo chiều mới bỏ qua EMA/vĩ mô, chặn chiều cũ
+
+  # ---- Bắt sóng đảo chiều D1 (người dùng 2026-12-02): mô hình lớn tại vùng S/R mạnh, TP ở vùng S/R lớn kế tiếp ----
+  one_swing_wave:
+    <<: *swing
+    title: "SWING + bắt sóng đảo chiều D1"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    reversal: &wave
+      <<: *rev
+      kinds: []              # 2026-12-03 người dùng: bỏ mô hình giá, chỉ giữ rule giá đi ngang sát S/R (`range`)
+      wedge:                 # nêm chuẩn (2026-12-02: bot vẽ nêm sai nhiều; nêm đúng vẫn tốt) — playbook/wedge_quality.py
+        touch_tol_atr: 0.3   # đỉnh/đáy swing cách cạnh ≤ 0.3 ATR = chạm
+        min_touches_each: 2
+        min_touches_total: 5
+        max_violations: 0    # không đỉnh/đáy swing nào nằm ngoài cạnh quá dung sai
+        min_alternations: 3  # điểm chạm đổi cạnh ≥ 3 lần
+        min_converge: 0.3    # độ rộng tại nến phá ≤ 70% lúc bắt đầu
+      zones:                 # vùng S/R mạnh: ≥ 3 lần chạm (vùng 2 chạm bị người dùng đánh giá yếu)
+        timeframes:
+          W1: { swing: 2, lookback: 52, max_age: 26 }
+          D1: { swing: 2, lookback: 250, max_age: 120 }
+        atr: 14
+        tol_atr: 0.5
+        min_touches: 3
+      zone: { mode: require, near_atr: 0.25 }   # đỉnh/đáy mô hình trong vùng ± 0.25 ATR D1 (0.5 quá rộng, ~40$)
+      min_height_atr: 2.0    # chiều cao mô hình ≥ 2 ATR D1 (nhận xét 2026-12-02: #4 cao 2,7 ATR D1 đạt; 0,55–1,35 "không thấy sóng")
+      range: &rng
+        tf: D1
+        swing: 3
+        lookback: 120          # xét tối đa 120 nến D1
+        min_bars: 20           # đi ngang ≥ 20 nến từ lần chạm đầu
+        min_tests: 3           # ≥ 3 đỉnh (BUY) / đáy (SELL) swing chạm vùng
+        touch_tol_atr: 0.3
+        max_height_atr: 8.0    # hộp đi ngang cao ≤ 8 ATR D1 (lệnh mẫu 2019: ~7 ATR)
+        break_atr: 0.2
+        zones:                 # vùng riêng: cho phép 2 chạm (vùng 1339–1348 năm 2019 chỉ 2 chạm D1)
+          timeframes:
+            W1: { swing: 2, lookback: 52, max_age: 26 }
+            D1: { swing: 2, lookback: 250, max_age: 120 }
+          atr: 14
+          tol_atr: 0.5
+          min_touches: 2
+      choch: null            # người dùng không bắt buộc CHoCH
+      trade: &wave_trade
+        tp_mode: zone        # TP = vùng S/R kế tiếp phía trước (không có vùng → chiều cao mô hình)
+        atr_basis: zone      # SL/đệm tính theo ATR D1
+        sl_mode: broken      # SL sau mức S/R vừa phá (neckline / cạnh nêm), không ngoài đỉnh/đáy mô hình (người dùng 2026-12-02)
+        sl_buffer_atr: 0.5   # đệm 0.5 ATR D1 (thử 0.2/0.3/0.5/0.75/1.0: 0.5 lãi nhất, ổn định 2 nửa giai đoạn)
+        max_sl_atr: 4.0      # bỏ nếu SL xa hơn 4 ATR D1
+        zone_buffer_atr: 0.1 # TP lùi trước mép vùng 0.1 ATR D1
+        tp_skip_atr: 0.5     # bỏ qua vùng cách giá vào < 0.5 ATR D1 (vùng đang chứa / sát giá vào không phải "vùng kế tiếp")
+        min_rr: 1.5
+        max_hold_days: 40    # sóng D1: giữ tối đa 40 ngày
+        risk_mult: 1.0       # rủi ro như lệnh chính
+      patterns:
+        <<: *pat
+        timeframes: [H4, D1]
+        swing: { H4: 5, D1: 3 }  # đỉnh/đáy lớn hơn (bản cũ H2/H4 swing 3 cho mô hình quá nhỏ)
+        pierce_atr: 1.0
+        sl_extreme_atr: 0.2
+        dt_min_gap: 5
+        dt_tol_atr: 0.5
+        hs_head_atr: 0.5
+        hs_shoulder_atr: 1.0
+        max_break_bars: 30
+
+  # ---- Chỉ lệnh sóng đảo chiều D1 (không lệnh chính, không lệnh phá vùng sau nén): chốt TP vs gồng theo sóng ----
+  wave_only:
+    <<: *swing
+    title: "SÓNG D1 riêng · TP vùng S/R kế tiếp"
+    triggers: [reversal]
+    reversal: *wave   # nén + đi ngang sát S/R (không mô hình giá)
+
+  wave_only_trail:
+    <<: *swing
+    title: "SÓNG D1 riêng · gồng theo đỉnh/đáy (không TP)"
+    triggers: [reversal]
+    reversal:
+      <<: *wave
+      trade: { <<: *wave_trade, exit: trail, max_hold_days: 120 }   # giữ tối đa 120 ngày, thoát khi SL gồng bị chạm
+
+  # ---- Bot swing + lệnh sóng D1 SUẤT RIÊNG (không chiếm 3 suất của lệnh chính), so sánh cách thoát ----
+  one_swing_wave_tp:
+    <<: *swing
+    title: "SWING + sóng D1 suất riêng · TP vùng kế tiếp"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: *wave   # nén + đi ngang sát S/R (không mô hình giá)
+
+  one_swing_wave_trail:
+    <<: *swing
+    title: "SWING + sóng D1 suất riêng · gồng toàn bộ"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal:
+      <<: *wave
+      trade: { <<: *wave_trade, exit: trail, max_hold_days: 120 }
+
+  one_swing_wave_partial:
+    <<: *swing
+    title: "SWING + sóng D1 suất riêng · chốt 1/2 vùng kế tiếp + gồng"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal:
+      <<: *wave
+      trade: { <<: *wave_trade, exit: partial, partial_fraction: 0.5, max_hold_days: 120 }
+
+  # ---- Thử nghiệm: thay nêm bằng MỘT trendline sóng D1 mỗi chiều (playbook/wave_trendline.py) ----
+  wave_tl:
+    <<: *swing
+    title: "SÓNG D1 · chỉ trendline (1 nến đóng phá)"
+    triggers: [reversal]
+    reversal: &wave_tl
+      <<: *wave
+      kinds: []                # không dùng mẫu hình, chỉ trendline
+      squeeze: null
+      trendline: &tl { tf: D1, swing: 3, lookback: 120, min_touches: 2, touch_tol_atr: 0.3, break_atr: 0.2, confirm_closes: 1, trigger: line }
+
+
+
+
+  wave_pat_tl:
+    <<: *swing
+    title: "SÓNG D1 · mẫu hình (không nêm) + trendline"
+    triggers: [reversal]
+    reversal: { <<: *wave, squeeze: null, trendline: *tl }
+
+  # ---- 2026-12-03: dò nêm hai cạnh cùng khoảng thời gian + phá vùng đi ngang tại S/R (theo nhận xét người dùng) ----
+  wave_w2:
+    <<: *swing
+    title: "SÓNG D1 · mẫu hình + nêm mới (hai cạnh cùng thời gian) + phá vùng đi ngang"
+    triggers: [reversal]
+    reversal: &wave_w2
+      <<: *wave
+      kinds: [double_top, double_bottom, head_shoulders, inv_head_shoulders, wedge_break]
+      squeeze: null
+      wedge: null              # bỏ bộ chấm nêm cũ — nêm lấy từ bộ dò mới
+      wedge_detect: &wd { timeframes: [H4, D1], swing: { H4: 5, D1: 3 }, window_bars: 80, min_bars: 12, touch_tol_atr: 0.3,
+                          min_touches_each: 2, max_start_gap: 0.25, max_end_gap: 0.25, min_len_ratio: 0.6,
+                          min_converge: 0.3, break_atr: 0.2, sl_extreme_atr: 0.2 }
+
+  # ---- Dời SL cho lệnh sóng nén / đi ngang (2026-12-03) ----
+  wave_only_trail_d1:
+    <<: *swing
+    title: "SÓNG riêng · dời SL theo đỉnh/đáy D1"
+    triggers: [reversal]
+    reversal: { <<: *wave, trade: { <<: *wave_trade, exit: trail, trail_tf: D1, max_hold_days: 120 } }
+
+  wave_only_partial:
+    <<: *swing
+    title: "SÓNG riêng · chốt 1/2 vùng kế tiếp + dời SL H4"
+    triggers: [reversal]
+    reversal: { <<: *wave, trade: { <<: *wave_trade, exit: partial, partial_fraction: 0.5, max_hold_days: 120 } }
+
+  wave_only_partial_d1:
+    <<: *swing
+    title: "SÓNG riêng · chốt 1/2 vùng kế tiếp + dời SL D1"
+    triggers: [reversal]
+    reversal: { <<: *wave, trade: { <<: *wave_trade, exit: partial, partial_fraction: 0.5, trail_tf: D1, max_hold_days: 120 } }
+
+  # ---- 2026-12-03: lọc lệnh phá vùng theo nhận xét (playbook/break_filter.py) ----
+  wave_bf_confirm:
+    <<: *swing
+    title: "SWING + sóng · lọc: nến sau xác nhận phá"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: { <<: *wave, break_filter: { confirm_closes: 2 } }
+
+  wave_bf_side:
+    <<: *swing
+    title: "SWING + sóng · lọc: không đi ngang trong vùng"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: { <<: *wave, break_filter: { sideway: { bars: 20, max_frac: 0.2 } } }
+
+  wave_bf_trend:
+    <<: *swing
+    title: "SWING + sóng · lọc: cùng xu hướng D1 (EMA50/200)"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: { <<: *wave, break_filter: { trend: { tf: D1, fast: 50, slow: 200 } } }
+
+  wave_bf_all:
+    <<: *swing
+    title: "SWING + sóng · lọc: xác nhận + không đi ngang + cùng xu hướng D1"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: { <<: *wave, break_filter: { confirm_closes: 2, sideway: { bars: 20, max_frac: 0.2 },
+                                           trend: { tf: D1, fast: 50, slow: 200 } } }
+
+  wave_bf_st:
+    <<: *swing
+    title: "SWING + sóng · lọc: không đi ngang + cùng xu hướng D1"
+    triggers: [patterns, tl_bounce, reversal]
+    group_limits: { reversal: 1 }
+    separate_groups: [reversal]
+    reversal: { <<: *wave, break_filter: { sideway: { bars: 20, max_frac: 0.2 },
+                                           trend: { tf: D1, fast: 50, slow: 200 } } }

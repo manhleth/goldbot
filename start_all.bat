@@ -14,7 +14,7 @@ if errorlevel 1 (
 )
 
 echo Mo giao dien web (http://localhost:8000)...
-start "GoldBot web" /min ".venv\Scripts\python.exe" main.py web --no-browser
+start "" ".venv\Scripts\pythonw.exe" main.py web --no-browser
 
 echo Khoi dong 2 bot ONE...
 ".venv\Scripts\python.exe" main.py start-bots

@@ -1,4 +1,5 @@
 """Bot ONE với broker/engine giả: khối lượng theo % equity, SL, dry-run, dời SL, đóng lệnh trong ngày."""
+import json
 from types import SimpleNamespace
 
 import pandas as pd
@@ -39,8 +40,21 @@ class FakeBroker:
     def modify_sl(self, pos, sl):
         self.modified.append(sl)
 
-    def close_position(self, pos):
+    def round_price(self, price):
+        return round(price, 2)
+
+    def close_position(self, pos, comment="invalidation"):
         self.closed.append(pos.ticket)
+        self.comment = comment
+
+    def is_connected(self):
+        return True
+
+    def direction(self, pos):
+        return Direction(getattr(pos, "d", 1))
+
+    def closed_result(self, ticket):
+        return SimpleNamespace(price=3610.0, time=T, profit=50.0, reason="market")
 
 
 class FakeStore:
@@ -86,7 +100,7 @@ def _bot(broker, store, engine, dry_run=False, share=1.0, journal=None):
     bot._broker, bot._store, bot._engine, bot._dry_run = broker, store, engine, dry_run
     bot._share, bot._journal = share, journal or FakeJournal()
     bot.name, bot.bc, bot._run_id = "swing", {"comment": "ONE-SW"}, "r1"
-    bot._charts = None
+    bot._charts, bot._base = None, None
     bot._chart = lambda *a, **k: None
     return bot
 
@@ -128,6 +142,14 @@ def test_manage_trails_stop_only_when_it_improves_and_is_behind_price():
     assert broker.modified == [] and broker.closed == []
     _bot(broker, FakeStore([_open_leg()]), FakeEngine(level=3605.0))._manage(None, None, T)  # mức mới trên giá → đóng
     assert broker.closed == [1]
+
+
+def test_manage_skips_trail_equal_to_current_sl_after_rounding():
+    broker = FakeBroker()
+    broker.open[1] = SimpleNamespace(ticket=1, sl=3590.0)
+    # mức dời chỉ hơn SL hiện tại ở phần lẻ: MT5 sẽ trả 10025 No changes làm hỏng cả chu kỳ → bỏ qua
+    _bot(broker, FakeStore([_open_leg()]), FakeEngine(level=3590.004))._manage(None, None, T)
+    assert broker.modified == [] and broker.closed == []
 
 
 def test_manage_closes_intraday_trade_at_exit_time():
@@ -179,3 +201,86 @@ def test_bot_settings_capital_override_counts_only_pnl_after_setting():
     assert bot_settings.risk_pct(j, 10.0) == 10.0 and bot_settings.capital(j, 0.5, 0.0) == pytest.approx(50_400.0)
     with pytest.raises(ValueError):
         bot_settings.save(j, None, 80.0, pd.Timestamp("2026-11-29", tz="UTC"))
+
+
+def test_close_manual_closes_own_open_leg_and_marks_reason():
+    broker, store = FakeBroker(), FakeStore([_open_leg()])
+    broker.open[1] = SimpleNamespace(ticket=1, sl=3570.0)
+    bot = _bot(broker, store, FakeEngine())
+    assert bot._close_manual(1) is None
+    assert broker.closed == [1] and broker.comment == "manual" and store.updates == [(1, {"exit_reason": "manual"})]
+    assert bot._close_manual(2) == "close_missing"                       # không phải lệnh mở của bot
+    del broker.open[1]
+    assert bot._close_manual(1) == "close_missing" and broker.closed == [1]   # vừa đóng trên MT5
+
+
+def test_close_manual_dry_run_sends_nothing():
+    broker = FakeBroker()
+    broker.open[1] = SimpleNamespace(ticket=1, sl=3570.0)
+    assert _bot(broker, FakeStore([_open_leg()]), FakeEngine(), dry_run=True)._close_manual(1) == "dry_run"
+    assert broker.closed == []
+
+
+def test_sync_keeps_manual_exit_reason():
+    store, recorded = FakeStore([_open_leg(exit_reason="manual")]), []
+    bot = _bot(FakeBroker(), store, FakeEngine())
+    bot._record_trade = lambda leg, data: recorded.append(leg)
+    bot._sync(None)
+    assert recorded[0]["exit_reason"] == "manual" and store.updates[0][1]["exit_reason"] == "manual"
+
+
+def test_serve_always_answers_and_removes_request(tmp_path):
+    bot = _bot(FakeBroker(), FakeStore(), FakeEngine(), journal=KVJournal())
+    req = tmp_path / "bot_swing.close.json"
+    req.write_text('{"id": "a", "ticket": 1}', encoding="utf-8")
+    assert bot._serve(req, "close_result", lambda r: None)
+    assert not req.exists() and json.loads(bot._journal.kv["close_result"]) == {"id": "a", "ticket": 1, "ok": True,
+                                                                                "reason": None}
+    req.write_text('{"id": "b", "ticket": 1}', encoding="utf-8")
+    assert not bot._serve(req, "close_result", lambda r: 1 / 0)
+    assert json.loads(bot._journal.kv["close_result"])["reason"] == "request_error"
+
+
+def test_limit_reason_blocks_stacking_until_same_direction_trade_is_protected(tmp_path):
+    broker, engine = FakeBroker(), FakeEngine()
+    engine.p = {**engine.p, "stacking": "protected"}
+    bot = _bot(broker, FakeStore(), engine)
+    bot._stop_file = tmp_path / "STOP"
+    broker.open[1] = SimpleNamespace(ticket=1, price_open=3600.0, sl=3570.0)        # BUY còn rủi ro
+    assert bot._limit_reason(T, _order(Direction.BUY)) == "same_direction_at_risk"
+    assert bot._limit_reason(T, _order(Direction.SELL)) is None                             # ngược chiều không bị chặn
+    broker.open[1].sl = 3600.0                                                      # đã dời về hòa vốn
+    assert bot._limit_reason(T, _order(Direction.BUY)) is None
+    engine.p["stacking"] = "none"
+    assert bot._limit_reason(T, _order(Direction.BUY)) == "same_direction_open"
+
+
+def _order(d, group=None, **kw):
+    return Order(f"k:{d.name}:{group}", T, d, MARKET, sl_dist=30.0, meta={"group": group} if group else {}, **kw)
+
+
+def test_separate_group_has_own_slot(tmp_path):
+    broker, engine = FakeBroker(), FakeEngine()
+    engine.p = {**engine.p, "max_positions": 1, "separate_groups": ["reversal"], "group_limits": {"reversal": 1}}
+    store = FakeStore([{"ticket": 1, "status": "open", "meta": "{}"}])
+    legs = store.legs
+    bot = _bot(broker, store, engine)
+    bot._stop_file = tmp_path / "STOP"
+    broker.open[1] = SimpleNamespace(ticket=1, price_open=3600.0, sl=3570.0)          # 1 lệnh chính đang mở
+    assert bot._limit_reason(T, _order(Direction.BUY)) == "max_open_trades"
+    assert bot._limit_reason(T, _order(Direction.BUY, "reversal")) is None             # lệnh sóng: suất riêng
+    legs.append({"ticket": 2, "status": "open", "meta": json.dumps({"group": "reversal"})})
+    broker.open[2] = SimpleNamespace(ticket=2, price_open=3600.0, sl=3570.0)
+    assert bot._limit_reason(T, _order(Direction.BUY, "reversal")) == "max_open_reversal"
+    broker.open.pop(1)
+    legs[0]["status"] = "closed"
+    assert bot._limit_reason(T, _order(Direction.BUY)) is None                         # lệnh sóng không chiếm suất chính
+
+
+def test_fixed_tp_and_max_hold_for_wave_orders():
+    keep = Order("k:SELL:reversal", T, Direction.SELL, MARKET, sl_dist=30.0, tp_dist=120.0, max_hold=pd.Timedelta(days=40),
+                 meta={"group": "reversal", "keep_tp": True})
+    assert OneBot._take_profit(keep, 3600.0) == 3480.0
+    assert OneBot._exit_at(keep, T) == (T + pd.Timedelta(days=40)).isoformat()
+    trail = _order(Direction.BUY, tp_dist=120.0)                                       # gồng: biến thể đã bỏ TP
+    assert OneBot._take_profit(trail, 3600.0) is None and OneBot._exit_at(trail, T) is None

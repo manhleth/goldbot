@@ -3,7 +3,7 @@ import type { Source } from "../api/client";
 
 /** sr / trendlines / setups = lớp vẽ của bot (phương pháp ONE); fvg / ob / swings = phân tích cũ. */
 export type Overlay = "ema" | "sr" | "trendlines" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
-export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "backtest" | "config" | "logs";
+export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "reversal" | "telegram" | "backtest" | "config" | "logs";
 
 interface UiState {
   page: Page;

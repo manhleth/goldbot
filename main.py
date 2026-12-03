@@ -24,6 +24,12 @@ log = logging.getLogger("goldbot")
 
 
 def _use_utf8_console() -> None:
+    if sys.stdout is None or sys.stderr is None:  # pythonw (chạy ẩn, không cửa sổ): không có console
+        (ROOT / "logs").mkdir(exist_ok=True)
+        sink = open(ROOT / "logs" / "console.log", "a", encoding="utf-8", errors="replace", buffering=1)
+        sys.stdout = sys.stdout or sink
+        sys.stderr = sys.stderr or sink
+        return
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # console Windows mặc định cp1252
 
@@ -116,6 +122,56 @@ def cmd_feeds(cfg: dict, args) -> int:
             if not args.watch:
                 return 0
             time.sleep(fc["poll_minutes"] * 60)
+
+
+def _latest_market(cfg: dict):
+    """Nến M15 từ cache + bổ sung nến mới nhất từ MT5 (nếu kết nối được) → MarketData như bot live."""
+    import pandas as pd
+
+    from data.history import load_csv
+    from data.history import load_spec, spec_path
+    from playbook.runner import build_market
+
+    bc = cfg["bot_common"]
+    base = load_csv(Path(bc["cache_file"]), bc["base_tf"])
+    now = pd.Timestamp.now(tz="UTC")
+    try:
+        from core.mt5_client import connect
+        from data.mt5_source import MT5Source
+
+        fresh = MT5Source(connect(cfg), cfg["symbol"], cfg["data"]["server_time"]).fetch_last(bc["base_tf"], bc["fetch_bars"], now)
+        base = pd.concat([base, fresh]).drop_duplicates("time", keep="last").sort_values("time").reset_index(drop=True)
+    except Exception as exc:  # noqa: BLE001 — không có MT5 thì dùng cache
+        log.warning("Không lấy được nến mới từ MT5 (%s) — dùng cache", exc)
+    base = base[base["time"] >= now - pd.Timedelta(days=bc["signal_days"])].reset_index(drop=True)
+    spec = load_spec(spec_path(Path(cfg["data"]["cache_dir"]), cfg["symbol"]), cfg)
+    return build_market(base, bc["base_tf"], cfg, spec, now)[0]
+
+
+def cmd_feeds_digest(cfg: dict, args) -> int:
+    """Gom bài channel chưa có nhận xét + bối cảnh bot → file Markdown cho Claude đọc (kèm ảnh)."""
+    from feeds.digest import build
+    from feeds.store import FeedStore
+    from playbook.runner import load_playbook
+    from web.services.feed_sync import all_channels
+
+    with FeedStore(cfg["feeds"]["db"]) as store:
+        channels = [args.channel] if args.channel else all_channels(cfg["feeds"], store)
+    pb = load_playbook(ROOT / cfg["bot_common"]["playbook"])
+    sr = pb["methods"][cfg["bots"]["swing"]["method"]].get("sr") if "swing" in cfg.get("bots", {}) else None
+    text, n = build(cfg, _latest_market(cfg), sr, channels, args.days, args.all)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"{n} bài chưa nhận xét → {out}")
+    return 0
+
+
+def cmd_feeds_analysis(cfg: dict, args) -> int:
+    from feeds.digest import import_file
+
+    print(f"Đã lưu {import_file(cfg['feeds']['db'], Path(args.import_file))} nhận xét")
+    return 0
 
 
 def cmd_bot(cfg: dict, args) -> int:
@@ -298,6 +354,15 @@ def build_parser() -> argparse.ArgumentParser:
     fp.add_argument("--export-calls", help="xuất nhãn nhận định ra file JSON (để chép sang máy khác)")
     fp.add_argument("--import-calls", help="nhập nhãn nhận định từ file JSON")
     fp.set_defaults(func=cmd_feeds)
+    dg = sub.add_parser("feeds-digest", help="gom bài channel chưa nhận xét + bối cảnh bot cho Claude đọc")
+    dg.add_argument("--channel")
+    dg.add_argument("--days", type=float, default=3.0, help="chỉ bài trong N ngày gần nhất")
+    dg.add_argument("--out", default="run/feeds_digest.md")
+    dg.add_argument("--all", action="store_true", help="gồm cả bài không nói về vàng và không có ảnh")
+    dg.set_defaults(func=cmd_feeds_digest)
+    fa = sub.add_parser("feeds-analysis", help="nạp nhận xét bài channel (JSON do Claude viết)")
+    fa.add_argument("--import", dest="import_file", required=True)
+    fa.set_defaults(func=cmd_feeds_analysis)
     wp = sub.add_parser("web", help="giao diện web local")
     wp.add_argument("--port", type=int)
     wp.add_argument("--no-browser", action="store_true")

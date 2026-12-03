@@ -9,9 +9,11 @@ from core.config import load_config
 from journal.db import Journal
 from news.store import NewsStore
 from web.services.bot_overlays import BotOverlays
+from web.services.feed_sync import FeedSyncer
 from web.services.market import MarketData
 from web.services.mt5_gateway import MT5Gateway
 from web.services.processes import ManagedProcess
+from web.services.reversal_lab import ReversalLab
 
 
 class AppState:
@@ -22,12 +24,14 @@ class AppState:
         self.backtest = ManagedProcess("backtest", root, config_path)
         self.reload()
         self.bots = {name: ManagedProcess(f"bot_{name}", root, config_path) for name in self.cfg.get("bots", {})}
+        self.feed_syncer = FeedSyncer(lambda: self.cfg["feeds"])  # chạy khi web khởi động (web/app.py lifespan)
 
     def reload(self) -> None:
         self.cfg = load_config(self.config_path)
         self.gateway = MT5Gateway(self.cfg)
         self.market = MarketData(self.cfg, self.gateway)
         self.overlays = BotOverlays(self.cfg, self.gateway, self.root)
+        self.reversal_lab = ReversalLab(self.cfg, self.gateway, self.root)
         self.news = NewsStore(self.cfg["news"]["db"])
 
     def journal(self, mode: str) -> Journal:

@@ -145,9 +145,9 @@ def apply_variant(orders: list[Order], variant: dict | None, name: str | None) -
         changes: dict = {}
         if not variant.get("take_profit", True) and not o.meta.get("keep_tp"):  # keep_tp: phương pháp tự đặt TP
             changes.update(tp=None, tp_dist=None)
-            if not variant.get("keep_partial"):  # keep_partial: giữ chốt một phần (vd tại vùng S/R cứng)
+            if not (variant.get("keep_partial") or o.meta.get("keep_partial")):  # giữ chốt một phần (vd vùng S/R)
                 changes["tp1_dist"] = None
-        if tfs and name:
+        if tfs and name and not o.meta.get("no_trail"):  # no_trail: phương pháp tự quản lý lệnh cố định
             tf = o.meta.get("trail_tf") or _order_tf(o)  # trail_tf: phương pháp chọn khung gồng riêng (vd D1)
             changes["trail"] = trail_key(name, _nearest_trail(tf, tfs))
         out.append(dataclasses.replace(o, **changes))

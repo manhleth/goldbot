@@ -52,6 +52,9 @@ def gate(candidates: list[Order], experience: Experience, lc: dict) -> tuple[lis
     accepted: list[Order] = []
     rejected: list[Outcome] = []
     for order in candidates:
+        if order.meta.get("no_learning"):  # phương pháp tự miễn (vd lệnh đảo chiều hiếm, playbook/reversal_zone.py)
+            accepted.append(order)
+            continue
         past = experience.before(lesson_class(order), order.time)
         if len(past) < lc["min_trades"]:
             rejected.append(Outcome(order, "skipped", "learning_insufficient"))

@@ -16,6 +16,7 @@ cùng chiều thì giữ tín hiệu của cách đứng trước.
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,6 +29,8 @@ from playbook.orders import MARKET, Order, Signals
 
 B, S = Direction.BUY, Direction.SELL
 UPPER, LOWER = 1, -1  # cạnh trên nối đỉnh, cạnh dưới nối đáy
+# mẫu hình đảo chiều: SL luôn ngoài đỉnh cao nhất / đáy thấp nhất của mô hình (bảng mô hình kinh điển)
+EXTREME_SL = {"double_top", "double_bottom", "head_shoulders", "inv_head_shoulders", "wedge_break"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +99,8 @@ def _edge(bars: Bars, side: int, last: int, p: dict, tol: float, break_tol: floa
             touches = int((np.abs(gap) <= tol).sum())
             if touches < min_touches:
                 continue
+            if p.get("max_slope_atr") is not None and abs(line.slope) > p["max_slope_atr"] * tol / p["zone_atr"]:
+                continue  # đường quá dốc (> N × ATR mỗi nến) dễ gãy — trendline chuẩn: độ dốc vừa phải
             edge = Edge(a, prices[a], b, prices[b], touches)
             if best is None or (pick(edge) > pick(best) if pick else touches > best.touches):
                 best = edge
@@ -117,6 +122,8 @@ def _shape(upper: Edge, lower: Edge, span: int, height: float, p: dict) -> str:
     change = (upper.slope - lower.slope) * span  # chiều cao thay đổi qua mẫu hình
     if abs(change) <= p["parallel_tol"] * height:
         return "channel"
+    if change < 0 and p.get("wedge") and upper.slope * lower.slope > 0:
+        return "wedge"  # hai cạnh cùng dốc lên (nêm tăng) hoặc cùng dốc xuống (nêm giảm), hội tụ
     return "triangle" if change < 0 else "broadening"
 
 
@@ -129,6 +136,7 @@ class Signal:
     target: float    # measured move
     detail: str
     edges: tuple[Edge, ...] = ()
+    extreme: float | None = None  # đỉnh cao nhất (SELL) / đáy thấp nhất (BUY) của mô hình — mốc SL kiểu `extreme`
 
 
 def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
@@ -158,13 +166,16 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                         seen.add((pattern, d))
                         flag = pole_dir == d and pole_len >= p["pole_height_ratio"] * height
                         kind = "flag" if flag else f"{shape}_break"
+                        if kind == "wedge_break" and (upper.slope + lower.slope) * d > 0:
+                            kind = "triangle_break"  # nêm chỉ đánh ngược dốc (nêm tăng → SELL); phá cùng dốc như tam giác
                         with_slope = (upper.slope + lower.slope) * d > 0
                         if kind == "channel_break" and p.get("channel_break") == "against_slope" and with_slope:
                             continue  # kênh bị phá cùng chiều dốc (kênh giảm phá xuống / kênh tăng phá lên): bỏ
                         target = edge_value + d * (pole_len if flag else height)
+                        extreme = bars.l[start:k + 1].min() if d == B else bars.h[start:k + 1].max()
                         out.append(Signal(k, d, kind, edge_value, target,
                                           f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",
-                                          (upper, lower)))
+                                          (upper, lower), extreme=float(extreme)))
                 bounce_kinds = (["channel_bounce"] if shape == "channel" else []) + (["edge_bounce"] if p.get("edge_bounce") else [])
                 for bounce in bounce_kinds:
                     for d, edge_value, far in ((B, lo, u), (S, u, lo)):
@@ -188,7 +199,9 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                 seen.add(key)
                 seg = slice(neck.i1, k)
                 head = (v - bars.l[seg].min()) if d == B else (bars.h[seg].max() - v)
-                out.append(Signal(k, d, "neckline_break", v, v + d * head, f"neckline {neck.touches} chạm", (neck,)))
+                extreme = bars.l[neck.i1:k + 1].min() if d == B else bars.h[neck.i1:k + 1].max()
+                out.append(Signal(k, d, "neckline_break", v, v + d * head, f"neckline {neck.touches} chạm", (neck,),
+                                  extreme=float(extreme)))
     return out
 
 
@@ -220,27 +233,52 @@ def scan_all(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Sign
             if key not in seen:
                 seen.add(key)
                 out.append(sig)
+    if p.get("reversals"):  # hai đỉnh/đáy, vai-đầu-vai (playbook/reversals.py)
+        from playbook import reversals
+        out += reversals.scan(_bars(df, swing, p["atr"]), p, start)
     return sorted(out, key=lambda s: s.k)
+
+
+def _confirm(sig: Signal, close: np.ndarray) -> Signal | None:
+    """Xác nhận phá bằng nến đóng cửa thứ hai: nến k+1 cũng đóng ngoài đường (đường kéo dài tới k+1) → vào ở k+1."""
+    k = sig.k + 1
+    if k >= len(close):
+        return None  # chưa có nến kế (live: chu kỳ sau quét lại nến này)
+    edge = min(sig.edges, key=lambda e: abs(e.value(sig.k) - sig.line)) if sig.edges else None
+    line = edge.value(k) if edge is not None else sig.line
+    if (close[k] - line) * sig.direction <= 0:
+        return None
+    return dataclasses.replace(sig, k=k, line=float(line))
 
 
 def patterns(data: MarketData, p: dict) -> Signals:
     orders: list[Order] = []
     since = p.get("scan_since")  # live: chỉ quét các nến đóng sau thời điểm này
+    confirm = p.get("confirm_closes", 1) > 1  # trendline chuẩn: phá thật = 2 nến đóng cửa liên tiếp ngoài đường
     for tf in p["timeframes"]:
         df = data.frame(tf)
         atr = ind.atr(df, p["atr"]).to_numpy(float)
         start = int(df["close_time"].searchsorted(since, side="right")) if since is not None else 1
-        for sig in scan_all(df, p, p["swing"][tf], start):
+        closes = df["close"].to_numpy(float)
+        for sig in scan_all(df, p, p["swing"][tf], max(1, start - 1) if confirm else start):
+            if confirm and not sig.kind.endswith("_bounce"):
+                sig = _confirm(sig, closes)
+                if sig is None or sig.k < start:
+                    continue
             k, d = sig.k, sig.direction
             if sig.kind.endswith("_bounce"):
                 anchor = (min(df["low"].iat[k], sig.line) if d == B else max(df["high"].iat[k], sig.line))
                 sl = anchor - d * p["sl_buffer_atr"] * atr[k]
+            elif sig.extreme is not None and (sig.kind in EXTREME_SL or p.get("sl_mode") == "extreme"):
+                sl = sig.extreme - d * p.get("sl_extreme_atr", 0.2) * atr[k]  # ngoài đỉnh/đáy của cả mô hình
             else:
                 sl = sig.line - d * p["sl_break_atr"] * atr[k]
             close = df["close"].iat[k]
             dist = (close - sl) * d
             if not (dist > 0 and np.isfinite(dist)):
                 continue
+            if p.get("max_sl_atr") and dist > p["max_sl_atr"] * atr[k]:
+                continue  # SL quá xa so với biến động
             t = df["close_time"].iat[k]
             tp = sig.target if (sig.target - close) * d > 0 else None
             tp1 = _bounce_tp1(sig, close, dist, atr[k], p.get("bounce_tp1"))
@@ -254,5 +292,6 @@ def patterns(data: MarketData, p: dict) -> Signals:
                                                                        f"cạnh {sig.line:.2f}, mục tiêu {sig.target:.2f}"),
                                 meta={"tf": tf, "kind": sig.kind, "edges": edges, "line": float(sig.line),
                                       "entry": float(close), "prev_close": float(df["close"].iat[k - 1]),
-                                      "target": float(sig.target), "breakout_time": str(times.iat[k])}))
+                                      "target": float(sig.target), "breakout_time": str(times.iat[k]),
+                                      **({"extreme": float(sig.extreme)} if sig.extreme is not None else {})}))
     return Signals(sorted(orders, key=lambda o: o.time), [])

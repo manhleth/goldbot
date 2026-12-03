@@ -133,15 +133,16 @@ def build_book(data: MarketData, cfg: dict) -> ZoneBook:
     return ZoneBook(np.array(times, dtype="datetime64[ns]"), books, np.array(atrs, float))
 
 
-def obstacle(zones: np.ndarray, d: int, entry: float) -> float | None:
-    """Khoảng từ giá vào tới mép gần của vùng cản gần nhất phía trước (0 nếu giá vào nằm trong vùng); None = không có."""
+def obstacle(zones: np.ndarray, d: int, entry: float, min_gap: float = 0.0) -> float | None:
+    """Khoảng từ giá vào tới mép gần của vùng cản gần nhất phía trước (0 nếu giá vào nằm trong vùng); None = không có.
+    `min_gap` > 0: bỏ qua các vùng có mép gần cách giá vào < min_gap (gồm vùng đang chứa giá vào)."""
     if not len(zones):
         return None
     low, high = zones[:, 0], zones[:, 1]
-    ahead = high > entry if d == 1 else low < entry
+    gaps = np.maximum((low - entry) if d == 1 else (entry - high), 0.0)
+    ahead = (high > entry if d == 1 else low < entry) & (gaps >= min_gap)
     if not ahead.any():
         return None
-    gaps = np.maximum((low - entry) if d == 1 else (entry - high), 0.0)
     return float(gaps[ahead].min())
 
 

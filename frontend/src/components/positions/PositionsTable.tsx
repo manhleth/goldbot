@@ -6,6 +6,7 @@ import { fmt, isoLocal, signedMoney } from "../../lib/format";
 import { BOT_LABEL, kindLabel, label } from "../../lib/labels";
 import { DataTable } from "../common/DataTable";
 import { DirBadge } from "../common/badges";
+import { CloseButton } from "./CloseButton";
 import { TradeDrawer, levelBoxes, reasonsOf, contextOf, reviewRef, type TradeDetail } from "../trades/TradeDrawer";
 
 const modeOf = (bot: string) => (bot === "live" ? "live" : `bot:${bot}`);
@@ -56,6 +57,7 @@ export function PositionsTable() {
             const p = r.broker ? r.broker.profit + (r.broker.swap ?? 0) : null;
             return <b className={p == null ? "" : p >= 0 ? "up" : "down"}>{signedMoney(p)}</b>;
           } },
+          { key: "close", label: "", align: "right", render: (r) => <CloseButton leg={r} /> },
         ]} />
       {data.legs.length > 0 && (
         <div className="table-total num">

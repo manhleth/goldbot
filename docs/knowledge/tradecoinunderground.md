@@ -2,8 +2,8 @@
 
 Nguồn: https://tradecoinunderground.com/trade-lab/phuong-phap (đọc ngày 2026-11-23).
 Ghi chú tóm tắt, diễn giải lại bằng lời của mình, không chép nguyên văn. Trang tự ghi là môi trường giả lập trên dữ liệu
-lịch sử, không phải lời khuyên đầu tư. **Không có số liệu backtest nào đọc được**: phần báo cáo tải bằng JavaScript,
-nên không biết phương pháp nào thực sự có lãi. Mọi quy tắc dưới đây phải được backtest lại bằng bot này trước khi tin.
+lịch sử, không phải lời khuyên đầu tư. Số liệu backtest của chính Trade Lab (đọc được từ 2026-12-01 qua API công khai
+của trang) ở **mục 10**. Mọi quy tắc dưới đây vẫn phải được backtest lại bằng bot này trước khi tin.
 
 Trang chỉ mục có 23 chương trình (khoảng 591 bài): price-action, xau-playbook, smc-ict, opening-range, atr-trailing,
 capital-risk, bollinger-bands, fibonacci, ichimoku, macd, rsi, dow-theory, nen, supply-demand, wyckoff, volume-profile,
@@ -278,3 +278,29 @@ Còn thiếu để thử các phương pháp trên:
   - Lệnh thắng phần lớn chỉ chạm TP1.
 - **Xung đột lợi ích:** trang là đối tác giới thiệu (IB) của Exness, nhận hoa hồng theo khối lượng giao dịch của người đăng ký qua họ.
 - **Có thể dùng làm:** nguồn ý tưởng về vùng giá. **Không nên dùng làm:** chiến lược cho bot.
+
+---
+
+## 10. Số liệu backtest của Trade Lab trên XAUUSD (đọc 2026-12-01)
+
+Nguồn: API công khai mà trang báo cáo dùng — `/api/trade-lab/xau-playbook-study?view=summary&rule=xau-NN`,
+`/api/trade-lab/research-backtest?method=<chương>`, `/api/trade-lab/price-action-study?view=summary`.
+Giả lập trên nến M5 BID/ASK 2018 → 11/2026, chi phí chuẩn (spread lịch sử, commission 0,07 USD/oz, trượt giá 0,10 USD/oz).
+
+**Kết luận: gần như mọi phương pháp đều lỗ trên vàng sau chi phí.** Chỉ vài phương pháp dương:
+
+| Phương pháp | Khung | Lệnh | Thắng | E | Tổng | PF | DD | Ghi chú |
+|---|---|---|---|---|---|---|---|---|
+| XAU-12 Donchian 55/20 (vào phá kênh 55, thoát kênh 20 hoặc SL 2 ATR) | D1 | 34 | 41% | +1,20R | **+40,7R** | 3,39 | 5,9R | long +46,1R, short −5,4R; 4/9 năm lỗ |
+| PA inside bar (lệnh stop), dời BE ở 2R | D1 | 75 | 40% | +0,30R | +22,2R | 1,55 | 6,6R | |
+| PA false break, dời BE ở 2R | D1 | 78 | 33% | +0,28R | +21,7R | 1,43 | 8,2R | |
+| PA inside bar (đóng cửa) | D1 | 55 | 49% | +0,33R | +18,2R | 1,81 | 5,1R | |
+| XAU-02 MACD cắt theo EMA200 | H4 | 168 | 37% | +0,10R | +16,1R | 1,15 | 16,6R | 3/9 năm lỗ |
+| EMA20 cắt EMA50 | H1 | 497 | 42% | +0,03R | +13,9R | 1,07 | 14,6R | gần như hòa sau phí |
+
+Lỗ rõ rệt (chọn lọc): XAU-01 −52R, XAU-03 −119R, XAU-05 hộp Á −15R, XAU-08/09 quét biên + FVG −259R/−233R,
+XAU-10/11 −377R/−290R, XAU-13 BOS + Fibo + FVG −114R; mọi bộ SMC/ICT M15 (silver bullet, judas, killzone, unicorn),
+Wyckoff, volume profile, VWAP, nến M15 (engulfing −1.459R), Donchian 120 H1 −30R đều âm.
+
+**Điểm chung của phương pháp có lãi:** theo xu hướng ở khung lớn (D1/H4), SL rộng, để lệnh thắng chạy; phía BUY đóng góp gần
+hết lợi nhuận (vàng tăng dài hạn). Phương pháp trong ngày theo phiên/SMC ở M5–M15 đều thua vì spread + trượt giá.

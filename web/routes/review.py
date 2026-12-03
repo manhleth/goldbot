@@ -97,7 +97,9 @@ def save_annotation(scope: str, body: Annotation, state: AppState = Depends(get_
     values = body.model_dump(exclude_unset=True, exclude={"item"})
     if "shapes" in values:
         values["shapes"] = [s.model_dump() for s in body.shapes or []]
-    if body.item:
+    if body.item and body.item.get("kind") == "reversal":
+        values["snapshot"] = {**(body.item.get("snapshot") or {}), "kind": "reversal", "mode": body.item.get("mode")}
+    elif body.item:
         item = _item(state, body.item["kind"], body.item["mode"], int(body.item["key"]))
         values["snapshot"] = {**snapshot(item, body.item["kind"]), "mode": body.item["mode"]}
     log.info("Lưu nhận xét %s: %s", scope, {k: v for k, v in values.items() if k != "snapshot"})

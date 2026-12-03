@@ -260,17 +260,36 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - `docs/knowledge/tradecoinunderground.md`: tóm tắt quy tắc từ Trade Lab (XAU Playbook 13 phương pháp, SMC/ICT,
   Price Action, Opening Range, ATR, quản lý vốn) + đối chiếu với tính năng bot còn thiếu. Nguồn không công bố số liệu
   backtest đọc được → mọi quy tắc phải tự backtest lại.
+- `docs/knowledge/lucytraining.md`: kênh Telegram Lucytraining — chủ yếu quản lý vốn (1%/lệnh, nghỉ sau 3 lệnh thua/ngày,
+  chốt 1/2 ở 1R), bảng mô hình kinh điển (SL ở cực trị mô hình), retest, Quasimodo; không có quy tắc vẽ trendline định lượng.
+- `docs/knowledge/dow-trendline-elliott.md`: Dow, trendline chuẩn, Elliott → quy tắc định lượng + cái nào đã thử/kém.
+  Elliott không đưa vào logic vào lệnh (Trade Lab đếm sóng tự động trên XAU: lỗ mọi biến thể).
 - `playbook/` + `playbook.yaml`: backtest các phương pháp sổ tay (`python main.py playbook --from … --to … [--only xau05]`),
   khung lớn gộp từ M5 theo UTC, mỗi phương pháp một run trong journal (params.title hiện trên giao diện). Chưa có live.
 
 ## 17. Hai bot ONE (từ v0.12.0)
 
 - Phương pháp duy nhất: ONE (`docs/methods/ONE.md`, `playbook.yaml` mục `unified`, `one_swing`, `one_day`).
+  Điểm vào: phá mẫu hình (`patterns`) + bật trendline đơn ≥ 3 chạm (`tl_bounce`, từ 2026-12-01).
 - Bot live mới: `python main.py bot --name swing|day [--dry-run]` (`execution/one_bot.py` + `playbook/live_engine.py`).
   Bot cũ (`main.py live`, range_breakout) không còn dùng. Mỗi bot magic + journal riêng (`bots` trong config.yaml).
+- Bot swing (từ 2026-12-03): `one_swing_wave_tp` = lệnh chính ONE + lệnh sóng (nhóm `reversal`) chỉ gồm nén vào vùng
+  (`squeeze_break`) và phá vùng đi ngang (`range_break`, `playbook/range_zone.py`) — người dùng bỏ mọi mô hình giá. Lệnh
+  sóng: suất riêng (`separate_groups`, `group_limits`; live đếm nhóm qua meta của live_legs), TP cố định (meta `keep_tp`
+  → `OneBot._take_profit`), đóng khi hết `max_hold_days` (leg `exit_at`), SL sau vùng vừa phá (`sl_mode: broken`).
+  `signal_days` riêng của bot swing = 480 (vùng W1 52 tuần).
 - Live phải loại nến khung lớn chưa đóng (`build_market(..., now)`), quét mẫu hình tăng dần (`scan_since`).
 - Tín hiệu bị lỡ không tự đuổi (`stale_signal`); vào trễ chỉ qua nút bấm trên thẻ bot, bot tự kiểm tra lại hiệu lực
   (`playbook/late_entry.py`, `bot_common.late_entry`, file yêu cầu `run/bot_<tên>.late.json`).
+- Đóng tay: nút "Đóng" ở bảng lệnh mở → `run/bot_<tên>.close.json` → bot đóng, lý do thoát `manual`.
+- Điều chỉnh xu hướng bằng tay (`execution/manual_bias.py`, kv `manual_bias` của journal bot): chỉ chặn chiều lệnh tới khi
+  giá đóng cửa phá mốc / hết giờ; lý do bỏ tín hiệu `manual_bias`.
+- Trang "Kênh Telegram": web tự đọc channel công khai (`feeds.channels` + channel thêm trên web, bảng `channels` trong
+  journal/feeds.db). Chỉ để người dùng đọc plan; bot không vào lệnh theo bài.
+- Khi người dùng nhờ "đọc channel": chạy `python main.py feeds-digest` (→ run/feeds_digest.md), đọc chữ + mở ảnh các bài,
+  so với bối cảnh bot trong file, ghi JSON theo mẫu cuối file (channel_view, my_view, stance, proposal, levels, lessons)
+  rồi `python main.py feeds-analysis --import run/feeds_analysis.json`. Đề xuất chỉ là điều chỉnh xu hướng chờ người dùng
+  duyệt trên web; bài học về cách vẽ/phương pháp → quy tắc xác định + backtest trước khi áp dụng.
 
 ## 18. Vẽ tay + nhận xét lệnh
 
@@ -278,3 +297,29 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   `components/trades/ReviewPanel.tsx`) lưu vào `journal/reviews.db` (`journal/reviews.py`, API `web/routes/review.py`).
 - Khi người dùng nhờ "học từ nhận xét": chạy `python main.py reviews`, tìm lỗi lặp lại, đề xuất quy tắc xác định, backtest
   lại rồi mới áp dụng. Không để bot tự đổi quy tắc từ nhận xét.
+
+## 19. Trang "Đảo chiều" — cùng chốt cách trade đảo chiều
+
+- Menu "Đảo chiều" (`frontend/src/pages/ReversalPage.tsx`, API `web/routes/reversals.py`, `web/services/reversal_lab.py`,
+  cấu hình `web.reversal_lab`): tín hiệu đảo chiều đúng code bot (`playbook/reversal_zone.py`, plan `docs/methods/REVERSAL.md`)
+  của phương pháp có khối `reversal.trade`; mỗi tín hiệu có chart nhiều nến (vùng S/R tím, CHoCH xanh, Vào/SL/TP),
+  bot có vào không, và bảng "Backtest bằng tiền" (vào nến phá / retest × SL cực trị / gần × TP plan / chiều cao / 2R) trên
+  các tín hiệu đang lọc (`GET /api/reversals/backtest`). Tính theo TIỀN, không theo R: mỗi cách trade là một tài khoản
+  `capital` $ riêng (cent nếu `cent_scale`), chạy qua `simulate` + `OrderSimulator` của backtest chính (spread, trượt giá,
+  lot làm tròn, lãi kép theo `risk_pct` × `risk_mult` của phương pháp) → vốn đầu → vốn cuối, đáy vốn, DD.
+- Lý do vào lệnh của từng tín hiệu (`web/services/reversal_story.py`, trả kèm `/api/reversals/chart` trong `story`): mỗi điều
+  kiện (mẫu hình, vùng S/R, CHoCH, Vào/SL/TP) có số liệu cụ thể + cảnh báo điểm yếu (vùng chỉ 2 chạm, đỉnh/đáy vượt vùng,
+  phá yếu, không còn chỗ cho TP); chart vẽ vùng chính + các lần chạm, vùng cản TP, 4 vùng gần nhất, zigzag mẫu hình,
+  mức swing bị CHoCH phá. ATR vùng = ATR D1 (khung cuối của `zones`), ATR mẫu hình = ATR khung mẫu hình.
+- Nén vào vùng (`playbook/zone_squeeze.py`, `reversal.squeeze` trong playbook.yaml, người dùng 2026-12-02): đáy cao dần
+  (trendline tăng còn hiệu lực) ép vào kháng cự → chặn SELL đảo chiều tại vùng đó (`block`, lý do `squeeze`) và BUY khi
+  nến đóng phá mép trên vùng (`trade`, loại `squeeze_break`); đỉnh thấp dần ép hỗ trợ đối xứng. Trang Đảo chiều có bộ lọc
+  "Bị chặn (nén)" / "Bỏ lệnh bị chặn" và vẽ trendline nén màu cam.
+- Bắt sóng đảo chiều D1 (`one_swing_wave`, mặc định của trang): người dùng muốn bắt sóng lớn khi xu hướng đổi chiều,
+  không phải lệnh ngược xu hướng ngắn. Mô hình H4/D1 cao ≥ 2 ATR D1 (`min_height_atr`) tại vùng ≥ 3 chạm, TP vùng S/R kế
+  tiếp (`tp_mode: zone`, bỏ vùng < `tp_skip_atr`), SL/đệm theo ATR D1 (`atr_basis: zone`), giữ `max_hold_days`.
+- Bộ lệnh cần nhận xét: `web.reversal_lab.review_set.keys` (trang mặc định chỉ hiện bộ này, đánh số #1…, nút "Chỉ bộ nhận
+  xét"); nút "Hình bot vẽ" ẩn mọi nét/mức của bot để người dùng tự vẽ lại.
+- Nhận xét lưu ở `journal/reviews.db` scope `reversal:<khoá tín hiệu>` (snapshot do giao diện gửi). Khi người dùng nhờ
+  "xem nhận xét đảo chiều": chạy `python main.py reviews`, tìm điểm chung (vùng, CHoCH, vị trí SL/TP người dùng đặt), đề
+  xuất quy tắc xác định → sửa `reversal` trong playbook.yaml → backtest lại rồi mới áp dụng.

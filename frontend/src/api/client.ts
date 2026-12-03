@@ -18,7 +18,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export function send<T>(method: "POST" | "PUT", path: string, body?: unknown): Promise<T> {
+export function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   return api<T>(path, { method, body: body instanceof FormData ? body : JSON.stringify(body ?? {}) });
 }
 

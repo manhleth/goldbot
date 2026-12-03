@@ -85,7 +85,7 @@ class MT5Broker:
             return self._mt5.ORDER_FILLING_IOC
         return self._mt5.ORDER_FILLING_RETURN
 
-    def _round(self, price: float) -> float:
+    def round_price(self, price: float) -> float:
         return round(price, self._symbol_info().digits)
 
     # ---------- vị thế ----------
@@ -107,7 +107,7 @@ class MT5Broker:
         result = self._send({
             "action": self._mt5.TRADE_ACTION_DEAL, "symbol": self._symbol, "volume": float(volume),
             "type": self._mt5.ORDER_TYPE_BUY if buy else self._mt5.ORDER_TYPE_SELL,
-            "price": ask if buy else bid, "sl": self._round(sl), "tp": self._round(tp) if tp else 0.0,
+            "price": ask if buy else bid, "sl": self.round_price(sl), "tp": self.round_price(tp) if tp else 0.0,
             "deviation": self._deviation, "magic": self._magic, "comment": comment[:31],
             "type_time": self._mt5.ORDER_TIME_GTC, "type_filling": self._filling(),
         })
@@ -115,17 +115,24 @@ class MT5Broker:
 
     def modify_sl(self, position: Any, sl: float) -> None:
         self._send({"action": self._mt5.TRADE_ACTION_SLTP, "symbol": self._symbol, "position": position.ticket,
-                    "sl": self._round(sl), "tp": position.tp})
+                    "sl": self.round_price(sl), "tp": position.tp})
 
-    def close_position(self, position: Any) -> None:
+    def direction(self, position: Any) -> Direction:
+        return Direction.BUY if position.type == self._mt5.POSITION_TYPE_BUY else Direction.SELL
+
+    def close_position(self, position: Any, comment: str = "invalidation") -> None:
         bid, ask = self.quote()
         buy = position.type == self._mt5.POSITION_TYPE_BUY
         self._send({
             "action": self._mt5.TRADE_ACTION_DEAL, "symbol": self._symbol, "volume": position.volume,
             "type": self._mt5.ORDER_TYPE_SELL if buy else self._mt5.ORDER_TYPE_BUY, "position": position.ticket,
             "price": bid if buy else ask, "deviation": self._deviation, "magic": self._magic,
-            "comment": "invalidation", "type_time": self._mt5.ORDER_TIME_GTC, "type_filling": self._filling(),
+            "comment": comment, "type_time": self._mt5.ORDER_TIME_GTC, "type_filling": self._filling(),
         })
+
+    def _manual_reasons(self) -> set[int]:
+        names = ("DEAL_REASON_CLIENT", "DEAL_REASON_MOBILE", "DEAL_REASON_WEB")
+        return {getattr(self._mt5, n) for n in names if hasattr(self._mt5, n)}
 
     def closed_result(self, ticket: int) -> ClosedResult | None:
         deals = self._mt5.history_deals_get(position=ticket)
@@ -136,6 +143,8 @@ class MT5Broker:
             return None
         last = exits[-1]
         reason = {self._mt5.DEAL_REASON_SL: "sl", self._mt5.DEAL_REASON_TP: "tp"}.get(last.reason, "market")
+        if last.reason in self._manual_reasons():
+            reason = "manual"  # người dùng đóng thẳng trên terminal/mobile/web MT5
         profit = sum(d.profit + d.commission + d.swap for d in deals)
         when = server_to_utc(pd.Series(pd.to_datetime([last.time], unit="s")), self._server_time).iat[0]
         return ClosedResult(float(last.price), when, float(profit), reason)

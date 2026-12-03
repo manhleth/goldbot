@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from execution import bot_settings
 from risk.sizing import capped_risk
 from execution.live import shutdown_file
-from execution.one_bot import bot_late_file, bot_shutdown_file
+from execution.one_bot import bot_close_file, bot_late_file, bot_shutdown_file
 from news.calendar import build_calendar
 from web.services.analysis import ts
 from web.state import AppState, get_state
@@ -123,28 +123,40 @@ class LateRequest(BaseModel):
     key: str
 
 
-@router.post("/bots/{name}/late")
-def late_entry(name: str, body: LateRequest, state: AppState = Depends(get_state)) -> dict:
-    """Nhờ bot vào lệnh trễ một tín hiệu bị lỡ. Web không đặt lệnh: chỉ ghi file yêu cầu, bot kiểm tra lại với giá
-    hiện tại rồi mới vào; chờ bot trả kết quả."""
-    proc = _managed(state, name)
-    if not proc.is_running():
+class CloseRequest(BaseModel):
+    ticket: int
+
+
+def _ask_bot(state: AppState, name: str, path, payload: dict, result_kv: str) -> dict:
+    """Web không đặt/đóng lệnh: chỉ ghi file yêu cầu cho bot rồi chờ bot trả kết quả vào kv `result_kv`."""
+    if not _managed(state, name).is_running():
         raise HTTPException(409, "Bot đang dừng — bấm Chạy trước")
     req_id = uuid.uuid4().hex
-    path = bot_late_file(state.root, name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"id": req_id, "key": body.key}), encoding="utf-8")
-    log.info("Yêu cầu vào lệnh trễ %s: %s", name, body.key)
-    deadline = time.monotonic() + state.cfg["bot_common"]["late_entry"]["request_timeout_seconds"]
+    path.write_text(json.dumps({"id": req_id, **payload}), encoding="utf-8")
+    log.info("Yêu cầu bot %s (%s): %s", name, path.name, payload)
+    deadline = time.monotonic() + state.cfg["bot_common"]["request_timeout_seconds"]
     while time.monotonic() < deadline:
         with state.journal(f"bot:{name}") as journal:
-            raw = journal.get_kv("late_result")
+            raw = journal.get_kv(result_kv)
         result = json.loads(raw) if raw else {}
         if result.get("id") == req_id:
             return result
         time.sleep(0.5)
     path.unlink(missing_ok=True)
     raise HTTPException(504, "Bot chưa phản hồi (có thể đang bận) — thử lại sau ít phút")
+
+
+@router.post("/bots/{name}/late")
+def late_entry(name: str, body: LateRequest, state: AppState = Depends(get_state)) -> dict:
+    """Nhờ bot vào lệnh trễ một tín hiệu bị lỡ; bot kiểm tra lại với giá hiện tại rồi mới vào."""
+    return _ask_bot(state, name, bot_late_file(state.root, name), {"key": body.key}, "late_result")
+
+
+@router.post("/bots/{name}/close")
+def close_manual(name: str, body: CloseRequest, state: AppState = Depends(get_state)) -> dict:
+    """Nhờ bot đóng tay một lệnh đang mở của nó (ghi trade với lý do thoát `manual`)."""
+    return _ask_bot(state, name, bot_close_file(state.root, name), {"ticket": body.ticket}, "close_result")
 
 
 class BotSettings(BaseModel):

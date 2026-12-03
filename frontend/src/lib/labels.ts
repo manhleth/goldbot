@@ -40,6 +40,9 @@ export const REJECT_LABEL: Record<string, string> = {
   no_channel_bias: "Không có nhận định channel",
   max_trades_per_day: "Đủ số lệnh trong ngày",
   stale_signal: "Tín hiệu cũ",
+  manual_bias: "Bạn đang chặn chiều này (điều chỉnh xu hướng)",
+  same_direction_open: "Đã có lệnh cùng chiều đang mở",
+  same_direction_at_risk: "Lệnh cùng chiều chưa dời SL về hòa vốn",
   late_manual: "Đã vào trễ bằng tay",
   late_not_filled: "Lệnh nháp không khớp",
   late_closed: "Đã hết hiệu lực (chạm SL/TP hoặc hết giờ)",
@@ -48,7 +51,9 @@ export const REJECT_LABEL: Record<string, string> = {
   late_chased: "Giá đã chạy quá xa, không đuổi",
   late_missing: "Không còn trong danh sách vào trễ",
   late_disabled: "Chưa bật vào lệnh trễ",
-  late_error: "Lỗi khi vào lệnh trễ (xem log bot)",
+  request_error: "Bot lỗi khi xử lý yêu cầu (xem log bot)",
+  close_missing: "Lệnh không còn mở (có thể vừa chạm SL)",
+  dry_run: "Bot đang chạy thử (dry-run), không gửi lệnh",
   stop_file: "Kill switch đang bật",
   order_failed: "Gửi lệnh thất bại",
   lot_too_small: "Lot nhỏ hơn mức tối thiểu",
@@ -60,6 +65,9 @@ export const REJECT_LABEL: Record<string, string> = {
 export const KIND_LABEL: Record<string, string> = {
   flag: "Cờ", triangle_break: "Phá tam giác", channel_break: "Phá kênh", neckline_break: "Thủng neckline",
   channel_bounce: "Bật cạnh kênh", broadening_break: "Phá mẫu hình loe", asia_box: "Phá hộp Á",
+  tl_bounce: "Bật trendline",
+  double_top: "Hai đỉnh", double_bottom: "Hai đáy", head_shoulders: "Vai-đầu-vai", inv_head_shoulders: "Vai-đầu-vai ngược",
+  wedge_break: "Phá nêm", squeeze_break: "Phá vùng sau nén", tl_wave: "Phá trendline sóng", range_break: "Phá vùng đi ngang",
 };
 
 /** "flag@H4" hoặc khoá "one_swing:flag@H4:2026…:BUY" → "Cờ · H4". */

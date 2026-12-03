@@ -79,6 +79,7 @@ class Outcome:
     legs: list[Leg] = field(default_factory=list)
     mfe: float = 0.0
     mae: float = 0.0
+    protected_at: pd.Timestamp | None = None  # nến đầu tiên SL đã ở hòa vốn hoặc tốt hơn (lệnh hết rủi ro)
 
     @property
     def volume(self) -> float:
@@ -260,7 +261,14 @@ class OrderSimulator:
             i, first_bar = bar + 1, False
         exit_index = min(b.index_at(out.end), len(b)) if out.end is not None else f + 1
         self._excursion(out, f, max(exit_index, f + 1))
+        out.protected_at = self._protected_at(order, f, max(exit_index, f + 1), entry, out.sl)
         return out
+
+    def _protected_at(self, order: Order, f: int, stop: int, entry: float, sl: float) -> pd.Timestamp | None:
+        """Nến đầu tiên SL dời (theo đỉnh/đáy) tới hòa vốn hoặc tốt hơn; None = lệnh còn rủi ro tới lúc đóng."""
+        stops = self._stops(order, f, slice(f, stop), sl)
+        hit = np.flatnonzero((stops - entry) * order.direction >= 0)
+        return self._b.ts(f + int(hit[0])) if len(hit) else None
 
     def _stops(self, order: Order, f: int, s: slice, sl: float) -> np.ndarray:
         """SL theo từng nến: SL hiện tại, siết thêm theo swing khung lớn xác nhận SAU lúc vào lệnh (chỉ một chiều)."""

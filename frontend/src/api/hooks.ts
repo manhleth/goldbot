@@ -1,9 +1,11 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
-  Analysis, BacktestMethod, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp, LateResult, NewsResp, PositionsResp, Report,
-  ReviewChartData, ReviewItem, ReviewOptions, Run, SignalRow, Status, Trade,
+  Analysis, BacktestMethod, BiasItem, BiasRequest, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
+  CloseResult, FeedChannel, FeedPost, LateResult, NewsResp, PositionsResp, Report,
+  ReversalBacktest, ReversalChartData, ReversalList, ReversalOptions, ReviewChartData, ReviewItem, ReviewOptions, ReviewedRow, Run,
+  SignalRow, Status, Trade,
 } from "./types";
 
 const SECOND = 1000;
@@ -28,6 +30,18 @@ export const useBots = () =>
 
 export const usePositions = () =>
   useQuery({ queryKey: ["positions"], queryFn: () => api<PositionsResp>("/api/positions"), refetchInterval: 10 * SECOND });
+
+export const useBias = () =>
+  useQuery({ queryKey: ["bias"], queryFn: () => api<BiasItem[]>("/api/bias"), refetchInterval: 30 * SECOND });
+
+export const useFeedChannels = () =>
+  useQuery({ queryKey: ["feed-channels"], queryFn: () => api<FeedChannel[]>("/api/feeds/channels"), refetchInterval: 60 * SECOND });
+
+export const useFeedPosts = (channel: string | null) =>
+  useQuery({
+    queryKey: ["feed-posts", channel], refetchInterval: 120 * SECOND,
+    queryFn: () => api<FeedPost[]>(`/api/feeds/posts?limit=40${channel ? `&channel=${encodeURIComponent(channel)}` : ""}`),
+  });
 
 export const useNews = () =>
   useQuery({ queryKey: ["news"], queryFn: () => api<NewsResp>("/api/news"), refetchInterval: 300 * SECOND });
@@ -105,6 +119,37 @@ export const useReviewChart = (item: ReviewItem, live: boolean) =>
     queryFn: () => api<ReviewChartData>(`/api/review-chart/${item.kind}/${encodeURIComponent(item.mode)}/${item.key}`),
   });
 
+/** Trang "Đảo chiều": phương pháp/kỳ quét, danh sách tín hiệu + so sánh cách trade, chart nhiều nến của một tín hiệu. */
+export const useReversalOptions = () =>
+  useQuery({ queryKey: ["reversal-options"], queryFn: () => api<ReversalOptions>("/api/reversals/options"), staleTime: Infinity });
+
+export const useReversals = (method: string | null, days: number | null) =>
+  useQuery({
+    queryKey: ["reversals", method, days], enabled: !!method && !!days, staleTime: 5 * 60 * SECOND,
+    queryFn: () => api<ReversalList>(`/api/reversals?method=${encodeURIComponent(method!)}&days=${days}`),
+  });
+
+export interface ReversalFilter { direction: string | null; status: string | null; kind: string | null; review?: boolean }
+
+export const useReversalBacktest = (method: string | null, days: number | null, f: ReversalFilter) =>
+  useQuery({
+    queryKey: ["reversal-backtest", method, days, f.direction, f.status, f.kind, f.review], enabled: !!method && !!days,
+    staleTime: 5 * 60 * SECOND, placeholderData: keepPreviousData,
+    queryFn: () => api<ReversalBacktest>(`/api/reversals/backtest?method=${encodeURIComponent(method!)}&days=${days}`
+      + ["direction", "status", "kind"].map((k) => { const v = f[k as "direction" | "status" | "kind"]; return v ? `&${k}=${encodeURIComponent(v)}` : ""; }).join("")
+      + (f.review ? "&review=true" : "")),
+  });
+
+export const useReversalChart = (method: string, days: number, key: string, tf: string | null) =>
+  useQuery({
+    queryKey: ["reversal-chart", method, days, key, tf], staleTime: 5 * 60 * SECOND,
+    queryFn: () => api<ReversalChartData>(`/api/reversals/chart?method=${encodeURIComponent(method)}&days=${days}`
+      + `&key=${encodeURIComponent(key)}${tf ? `&tf=${tf}` : ""}`),
+  });
+
+/** Các scope đã nhận xét (để đánh dấu trong danh sách). */
+export const useReviewed = () => useQuery({ queryKey: ["reviews"], queryFn: () => api<ReviewedRow[]>("/api/reviews") });
+
 /** Mutation có thông báo thành công/lỗi và làm mới các query liên quan. */
 export function useAction<TVars, TResult>(
   fn: (vars: TVars) => Promise<TResult>,
@@ -128,6 +173,17 @@ export const actions = {
   stopNamedBot: (name: string) => send("POST", `/api/bots/${name}/stop`),
   lateEntry: ({ name, key }: { name: string; key: string }) =>
     send<LateResult>("POST", `/api/bots/${name}/late`, { key }),
+  addBias: (body: BiasRequest) => send<BiasItem>("POST", "/api/bias", body),
+  endBias: ({ bot, id }: { bot: string; id: string }) => send("DELETE", `/api/bias/${bot}/${id}`),
+  addFeedChannel: (name: string) => send<{ name: string }>("POST", "/api/feeds/channels", { name }),
+  removeFeedChannel: (name: string) => send("DELETE", `/api/feeds/channels/${encodeURIComponent(name)}`),
+  syncFeeds: () => send("POST", "/api/feeds/sync"),
+  approveAnalysis: ({ channel, postId, bots }: { channel: string; postId: number; bots: string[] }) =>
+    send("POST", `/api/feeds/analysis/${channel}/${postId}/approve`, { bots }),
+  dismissAnalysis: ({ channel, postId }: { channel: string; postId: number }) =>
+    send("POST", `/api/feeds/analysis/${channel}/${postId}/dismiss`),
+  closePosition: ({ name, ticket }: { name: string; ticket: number }) =>
+    send<CloseResult>("POST", `/api/bots/${name}/close`, { ticket }),
   saveBotSettings: ({ name, ...body }: { name: string; capital: number | null; risk_pct: number | null;
     max_lot: number | null; risk_caps: [number, number][] | null }) => send("POST", `/api/bots/${name}/settings`, body),
   killSwitch: (enabled: boolean) => send<{ kill_switch: boolean }>("POST", "/api/killswitch", { enabled }),

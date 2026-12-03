@@ -1,6 +1,7 @@
 """Phương pháp trendline: trendline vẽ trên khung `line_tf`, xác nhận điểm vào trên khung `tf` (bằng hoặc nhỏ hơn).
 
-- tl_bounce: giá chạm trendline rồi nến khung `tf` đóng cửa bật lại (nến cùng màu) → market.
+- tl_bounce: giá chạm trendline rồi nến khung `tf` đóng cửa bật lại (nến cùng màu, thân ≥ `min_body_atr` × ATR = phản ứng
+  mạnh) → market.
 - tl_retest: trendline bị phá (nến khung `line_tf` đóng cửa xuyên đường), giá quay lại test đường vừa phá và nến khung
   `tf` đóng cửa giữ được phía bên kia trong `retest_max_bars` nến → market. Đóng cửa ngược qua đường trước → hủy.
 Chiều lệnh do chính trendline quyết định (đường tăng → BUY, đường giảm → SELL); `trend_tf` (tuỳ chọn) thêm lọc chiều
@@ -101,9 +102,12 @@ def tl_bounce(data: MarketData, p: dict) -> Signals:
                 continue
             if p["require_channel"] and not np.isfinite(pr.channel[d][k]):
                 continue
+            if p.get("exclude_channel") and np.isfinite(pr.channel[d][k]):
+                continue  # chỉ trendline đơn: có đường kênh song song phía đối diện → bỏ
             tol = p["touch_atr"] * pr.atr[k]
             touched = (l[k] <= v + tol) if d == B else (h[k] >= v - tol)
-            held = (c[k] - v) * d > 0 and (c[k] - o[k]) * d > 0
+            body = (c[k] - o[k]) * d
+            held = (c[k] - v) * d > 0 and body > 0 and body >= p.get("min_body_atr", 0.0) * pr.atr[k]  # phản ứng mạnh
             key = (d, int(pr.line_id[d][k]))
             if not (touched and held) or used.get(key, 0) >= p["max_entries_per_line"]:
                 continue

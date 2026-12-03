@@ -23,10 +23,12 @@ def base_frame(cfg: dict, gateway: MT5Gateway, start: pd.Timestamp, end: pd.Time
         return MT5Source(mt5, cfg["symbol"], cfg["data"]["server_time"]).fetch_range(
             BASE_TF, start, end, cfg["data"]["fetch_chunk_bars"])
     df = gateway.call(fetch)
-    if df is None or df.empty:
+    if df is None or df.empty or df["time"].iat[0] > start + pd.Timedelta(days=3):
+        # MT5 không có (hoặc chỉ có phần gần đây, giới hạn "Max bars in chart") → bù phần cũ từ cache
         cache = Path(cfg["data"]["cache_dir"])
         parts = [load_csv(p, BASE_TF) for p in (cache / f"{cfg['symbol']}_{BASE_TF}_long.csv",
                                                  cache_path(cache, cfg["symbol"], BASE_TF)) if p.exists()]
+        parts += [df] if df is not None and not df.empty else []  # MT5 sau cùng → ưu tiên khi trùng giờ
         if not parts:
             return None
         df = pd.concat(parts).drop_duplicates("time", keep="last").sort_values("time")
