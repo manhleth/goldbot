@@ -30,8 +30,9 @@ class Experience:
     def before(self, cls: str, t: pd.Timestamp) -> list[float]:
         return self.results.get(cls, [])[: bisect_right(self.ends.get(cls, []), t)]
 
-    def summary(self) -> dict[str, tuple[int, float]]:
-        return {cls: (len(r), float(np.mean(r))) for cls, r in sorted(self.results.items()) if r}
+    def summary(self, window: int | None = None) -> dict[str, tuple[int, float]]:
+        """(số kết quả nháp, trung bình R của `window` kết quả gần nhất — đúng con số `gate` xét; None = tất cả)."""
+        return {cls: (len(r), float(np.mean(r[-window:] if window else r))) for cls, r in sorted(self.results.items()) if r}
 
 
 def paper_trade(orders: list[Order], sim: OrderSimulator) -> Experience:

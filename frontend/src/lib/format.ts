@@ -16,3 +16,16 @@ export const dateShort = (sec: number) => new Date(sec * 1000).toLocaleDateStrin
 
 /** Lệch múi giờ của máy (giây) — biểu đồ giá hiển thị theo giờ máy. */
 export const TZ_OFFSET = -new Date().getTimezoneOffset() * 60;
+
+/** Độ dài một nến theo khung (giây). */
+export const TF_SECONDS: Record<string, number> = {
+  M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400, W1: 604800,
+};
+
+/** Khung gần nhất có trong `available` không lớn hơn `tf` (vd H2 → H1 khi chart không có H2); không có thì khung đầu. */
+export function nearestTf(tf: string, available: string[]): string | null {
+  if (available.includes(tf)) return tf;
+  const want = TF_SECONDS[tf] ?? 0;
+  const smaller = available.filter((t) => (TF_SECONDS[t] ?? Infinity) <= want);
+  return smaller.sort((a, b) => TF_SECONDS[b] - TF_SECONDS[a])[0] ?? available[0] ?? null;
+}

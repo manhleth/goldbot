@@ -227,7 +227,7 @@ def run_method(name: str, pb: dict, cfg: dict, data: MarketData, bars: Bars, spe
         experience = paper_trade(history, sim)
         orders, gated = gate(orders, experience, p["learning"])
         rejected += gated
-        for cls, (n, e) in experience.summary().items():
+        for cls, (n, e) in experience.summary(p["learning"].get("window")).items():
             print(f"    kinh nghiệm {cls:24s} {n:4d} lệnh nháp, trung bình {e:+.3f}R", flush=True)
     outcomes = simulate(orders, sim, Limits.from_params(p), spec, cfg["sessions"]) + rejected
     title = p["title"] + ("" if data.base == "M5" else f" [nền {data.base}]") + (f" · {v['title']}" if v else "") +         (f" · hướng channel {bias['mode']} {bias['valid_days']}d" if bias else "")

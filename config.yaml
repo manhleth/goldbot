@@ -167,6 +167,34 @@ web:
       atr: 14
       tol_atr: 0.5
       min_touches: 2
+  market_map:               # trang Tổng quan → "Bản đồ thị trường" (web/services/market_map.py), tính bằng code bot
+    cache_seconds: 120      # tính lại tối đa mỗi N giây (chỉ đổi khi có nến M15 mới)
+    trend_tfs: [D1, H4, H1] # khung hiển thị xu hướng EMA
+    ema: [50, 200]          # EMA nhanh / chậm (cùng quy tắc lọc EMA của bot: close & EMA nhanh cùng phía EMA chậm)
+    zones_each_side: 3      # số vùng S/R mạnh gần nhất mỗi phía (vùng như lớp S/R trên chart: web.bot_overlays.sr)
+    zone_atr_tf: D1         # khoảng cách tới vùng tính theo ATR(14) khung này
+    entries_limit: 10       # số điểm vào tiềm năng hiển thị (bot sẽ vào trước, rồi gần giá trước)
+    edge_extend_bars: 6     # bấm một điểm vào: cạnh mẫu hình / trendline vẽ kéo dài qua nến kế tiếp thêm N nến
+  drawing_plans:            # nét vẽ trên chart chính → phương án trade (web/services/drawing_plans.py). CHỈ ĐỀ XUẤT:
+                            # bạn duyệt, bot không tự vào lệnh; "bot đã học" = thống kê kết quả + đánh giá theo loại
+    db: journal/drawing_plans.db
+    quiet_minutes: 5        # lập lại phương án khi nét vẽ đã yên N phút
+    default_tf: H1          # khung của nét vẽ cũ chưa ghi khung
+    swing: 3                # đỉnh/đáy swing (fractal N nến) để đếm lần chạm
+    atr: 14
+    touch_atr: 0.3          # giá cách đường/vùng ≤ N × ATR = chạm
+    break_atr: 0.2          # đóng cửa vượt đường/vùng quá N × ATR = phá
+    line_sl_atr: 1.0        # trendline: SL cách đường N × ATR
+    zone_sl_atr: 0.3        # vùng / đường ngang: SL ngoài mép vùng N × ATR
+    tp_buffer_atr: 0.2      # TP lùi trước mép vùng cản N × ATR
+    tp_zones_each_side: 5   # vùng cản cho TP: vùng S/R của lớp "S/R bot" (web.bot_overlays.sr), N vùng mỗi phía + vùng bạn vẽ
+    fallback_rr: 2.0        # không có vùng cản phía trước → TP = N × rủi ro
+    min_rr: 1.5             # R:R ước tính thấp hơn → "R:R thấp"
+    min_touches: 3          # trendline / vùng ít lần chạm hơn → cảnh báo yếu
+    expire_bars: 48         # chưa kích hoạt sau N nến (khung nét vẽ) → hết hạn
+    max_hold_bars: 120      # đã vào quá N nến chưa chạm SL/TP → thoát ở giá đóng cửa
+    learn_min_done: 5       # cần ≥ N phương án cùng loại đã kết thúc mới đánh giá tốt / xấu
+    history_limit: 20       # số phương án cũ hiển thị
   reversal_lab:             # trang "Đảo chiều": cùng xem/vẽ/nhận xét tín hiệu đảo chiều, so sánh cách trade
     default_method: one_swing_wave_tp  # phương pháp trong playbook.yaml có khối reversal.trade
     periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)

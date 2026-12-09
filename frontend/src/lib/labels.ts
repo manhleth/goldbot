@@ -73,6 +73,7 @@ export const KIND_LABEL: Record<string, string> = {
   double_top: "Hai đỉnh", double_bottom: "Hai đáy", head_shoulders: "Vai-đầu-vai", inv_head_shoulders: "Vai-đầu-vai ngược",
   wedge_break: "Phá nêm", squeeze_break: "Phá vùng sau nén", tl_wave: "Phá trendline sóng", range_break: "Phá vùng đi ngang",
   ichimoku: "Ichimoku (Tenkan cắt Kijun)",
+  tl_break: "Phá trendline", zone_bounce: "Bật vùng", zone_break: "Phá vùng", levels: "Mức Vào/SL/TP bạn đặt",
 };
 
 /** "flag@H4" hoặc khoá "one_swing:flag@H4:2026…:BUY" → "Cờ · H4". */

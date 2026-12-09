@@ -34,6 +34,8 @@ export interface Shape {
   extendTo?: number;
   /** kind "level": loại mức (vào / SL / TP). */
   tag?: LevelTag;
+  /** Khung chart lúc vẽ (bot lập phương án từ nét vẽ trên khung này). */
+  tf?: string;
   /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn. */
   marks?: { t: number; p: number; text?: string; below?: boolean }[];
 }

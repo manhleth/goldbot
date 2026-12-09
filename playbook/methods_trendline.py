@@ -44,13 +44,13 @@ def _trend(series: TrendlineSeries) -> np.ndarray:
     return np.where((up >= 0) & (up >= down), 1, np.where(down >= 0, -1, 0))
 
 
-def _rules(p: dict) -> LineRules:
+def line_rules(p: dict) -> LineRules:
     return LineRules(p["min_touches"], p["touch_tol_atr"], p["channel_min_touches"], p["max_pivots"])
 
 
 def _project(data: MarketData, p: dict) -> Projected:
     df, big = data.frame(p["tf"]), data.frame(p["line_tf"])
-    line = build(big, p["swing"], _rules(p), p["break_atr"], p["atr"])
+    line = build(big, p["swing"], line_rules(p), p["break_atr"], p["atr"])
     step = big["close_time"].iat[1] - big["close_time"].iat[0]
     closes = big["close_time"].to_numpy()
     j = np.searchsorted(closes, df["close_time"].to_numpy(), side="right") - 1  # nến trendline đã đóng gần nhất
@@ -66,7 +66,7 @@ def _project(data: MarketData, p: dict) -> Projected:
     trend = None
     if p.get("trend_tf"):
         top = data.frame(p["trend_tf"])
-        t = _trend(build(top, p["swing"], _rules(p), p["break_atr"], p["atr"]))
+        t = _trend(build(top, p["swing"], line_rules(p), p["break_atr"], p["atr"]))
         merged = pd.merge_asof(df[["close_time"]], pd.DataFrame({"close_time": top["close_time"], "trend": t}),
                                on="close_time", direction="backward")
         trend = merged["trend"].fillna(0).to_numpy()

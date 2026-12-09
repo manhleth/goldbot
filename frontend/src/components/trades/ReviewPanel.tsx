@@ -7,13 +7,12 @@ import { useReviewChart, useReviewOptions } from "../../api/hooks";
 import type { AnnotationItem, ReviewChartData, ReviewItem } from "../../api/types";
 import { timeToLogical, logicalToTime, type Shape, type TimeAxis } from "../../lib/drawing";
 import { useShapeEditor, type ShapeEditor } from "../../state/shapeEditor";
-import { TZ_OFFSET } from "../../lib/format";
+import { TF_SECONDS, TZ_OFFSET } from "../../lib/format";
 import { saveStateText, useAnnotation } from "../../state/annotation";
 import { CHART } from "../../theme";
 import { DrawingLayer, type ChartApi } from "../chart/DrawingLayer";
 import { DrawToolbar } from "../chart/DrawToolbar";
 
-const TF_SECONDS: Record<string, number> = { M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400 };
 const EDGE_AFTER_BREAK = 6;  // cạnh mẫu hình kéo dài tới sau nến phá (giống ảnh lý do vào lệnh)
 
 /** Lệnh cần nhận xét + khóa lưu nét vẽ/nhận xét. */

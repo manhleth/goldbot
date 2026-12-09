@@ -770,3 +770,40 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   10 năm không đổi. Quy tắc chỉ hoãn/bỏ lệnh, không đổi SL/TP. Muốn đo cần nhập lịch tin lịch sử (CSV, `news/store.py`).
 - Giao diện: thẻ bot hiện đang hoãn (lý do, tin, tới giờ nào, số tín hiệu chờ) hoặc tin mạnh kế tiếp (`news_guard` trong
   `/api/bots/summary`).
+
+## 2026-12-09 — Trang Tổng quan: "Bản đồ thị trường" (không đổi quy tắc)
+- Panel mới theo từng bot (`/api/market-map?bot=`, web/services/market_map.py, cấu hình `web.market_map`), tính bằng code bot
+  trên nến đã đóng: xu hướng EMA50/200 D1/H4/H1 + ADX D1, các bộ lọc chiều của bot (EMA H4 `trend_filter`, vĩ mô `macro`,
+  xu hướng rõ `trend_strength`) → bot đang được vào chiều nào; vùng S/R mạnh gần giá (như lớp vùng trên chart) kèm khoảng
+  cách theo ATR D1; điểm vào tiềm năng = mẫu hình đang hình thành (mức đóng cửa nến kế tiếp thành tín hiệu phá) + trendline
+  ≥ 3 chạm còn hiệu lực (tl_bounce), mỗi điểm có SL, mục tiêu, R:R, trạng thái (bot sẽ vào / ngược chiều lọc / lớp học
+  chặn / SL quá xa / đường đã vào).
+- `playbook/patterns.pending()` dùng chung cách phân loại với `scan` (tách `_break_kind`). Kiểm tra lại: lệnh mẫu hình của
+  bot swing (2.096) và bot trong ngày (2.411) trên dữ liệu 2023–2026 trùng khớp trước/sau khi tách.
+- Đổi tên nội bộ thành hàm công khai: `methods_unified.trend_frame`, `methods_trendline.line_rules`,
+  `bot_overlays.market_data` (kết quả không đổi). Trạng thái vĩ mô cache theo nến D1 (quét W1/D1 mất ~10 giây).
+- Trang "Biểu đồ" gộp vào Tổng quan (bỏ khỏi menu; giá trị cũ trong trình duyệt tự mở Tổng quan): bot | biểu đồ + bản đồ
+  thị trường dạng chữ | lệnh đang mở + tín hiệu/tin. Bản đồ dùng chung bot với "Nguồn lệnh" của biểu đồ. Biểu đồ thêm lớp
+  "Điểm vào" (bật mặc định): mức điểm vào tiềm năng thành đường giá — bot sẽ vào: nét đứt đậm + đường SL; bị chặn: chấm mờ.
+- Bấm một điểm vào tiềm năng → biểu đồ chuyển sang khung của nó (H2 → H1 vì chart không có H2), cuộn tới mẫu hình, vẽ cạnh
+  mẫu hình / trendline (cạnh sẽ bị phá đậm hơn, đánh số Đỉnh/Đáy từng lần chạm), đường Vào / SL / Mục tiêu, và thẻ lý do
+  thu gọn được: mẫu hình (số nến, chiều cao, số chạm, ATR), cán cờ, điều kiện vào, cách đặt SL + rủi ro, mục tiêu đo, từng
+  bộ lọc chiều (✓ cho / ✗ chặn kèm số liệu), khoảng trống tới vùng S/R cản (`sr.room` như `apply_sr`; bật trendline bot
+  không lọc vùng → chỉ tham khảo), lớp học; cuối thẻ: cách thoát lệnh của biến thể + các kiểm tra lúc nến đóng (số lệnh,
+  tin, spread). Trạng thái điểm vào = lý do chặn đầu tiên; thêm trạng thái "Vùng S/R cản" (`sr_room`).
+- `Experience.summary(window)`: trung bình R công bố (kv `experience` → thẻ bot, bản đồ) là trung bình `learning.window`
+  kết quả gần nhất — đúng con số `gate` dùng để chặn; trước đây là trung bình toàn bộ nên có thể lệch với quyết định thật.
+  Không đổi quyết định vào lệnh; bot đang chạy chỉ công bố số mới sau khi khởi động lại.
+
+## 2026-12-09 — Phương án trade từ nét vẽ của bạn (chỉ đề xuất, không đổi quy tắc bot)
+- Bot đọc nét vẽ trên chart chính (scope `chart:XAUUSD`): trendline, vùng, đường ngang, mức Vào/SL/TP. Hết vẽ
+  `web.drawing_plans.quiet_minutes` (5 phút) mới lập lại phương án (`playbook/drawing_plan.py`, hàm thuần, nến đã đóng):
+  trendline → bật đường (vai trò theo giá đóng cửa gần nhất, SL ngoài đường 1 ATR) + phá đường (đóng vượt 0,2 ATR); vùng →
+  bật mép + phá vùng (giá trong vùng → phá hai phía); mức Vào/SL/TP → chiều theo phía SL, TP của bạn nếu đúng phía.
+  TP = mép vùng S/R gần nhất phía trước (vùng bot + vùng bạn vẽ) lùi 0,2 ATR, không có thì 2R. Mỗi phương án có lý do: số
+  lần chạm, độ dốc, R:R (< `min_rr` → "R:R thấp"), bộ lọc chiều của bot, kết quả đã học của loại đó.
+- **Bot không tự vào lệnh theo nét vẽ.** Bạn duyệt từng phương án (Đồng ý / Không đồng ý + ghi chú) trên thẻ lý do.
+- "Bot đã học": mỗi phương án được theo dõi bằng code trên nến đã đóng sau lúc lập (kích hoạt → thắng/thua/hết giờ/hết hạn/
+  vô hiệu, R thật; SL trước nếu cùng nến) → thống kê theo loại, tách theo đánh giá của bạn. Lưu `journal/drawing_plans.db`,
+  `python main.py reviews` in kèm. Không tự đổi quy tắc: muốn áp dụng phải đề xuất quy tắc + backtest như mục 18 CLAUDE.md.
+- Nét vẽ mới ghi thêm khung vẽ (`tf`) để dựng đúng đường theo chỉ số nến của khung đó.

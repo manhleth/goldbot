@@ -127,6 +127,19 @@ def _shape(upper: Edge, lower: Edge, span: int, height: float, p: dict) -> str:
     return "triangle" if change < 0 else "broadening"
 
 
+def _break_kind(d: Direction, shape: str, pole_dir: int, pole_len: float, height: float, upper: Edge, lower: Edge,
+                p: dict) -> str | None:
+    """Loại tín hiệu khi mẫu hình hai cạnh bị phá theo chiều `d`; None = cấu hình bỏ cú phá này."""
+    flag = pole_dir == d and pole_len >= p["pole_height_ratio"] * height
+    kind = "flag" if flag else f"{shape}_break"
+    with_slope = (upper.slope + lower.slope) * d > 0
+    if kind == "wedge_break" and with_slope:
+        kind = "triangle_break"  # nêm chỉ đánh ngược dốc (nêm tăng → SELL); phá cùng dốc như tam giác
+    if kind == "channel_break" and p.get("channel_break") == "against_slope" and with_slope:
+        return None  # kênh bị phá cùng chiều dốc (kênh giảm phá xuống / kênh tăng phá lên): bỏ
+    return kind
+
+
 @dataclass(frozen=True)
 class Signal:
     k: int
@@ -164,14 +177,10 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                 for d, edge_value in ((B, u), (S, lo)):
                     if (c - edge_value) * d > brk and (pattern, d) not in seen:
                         seen.add((pattern, d))
-                        flag = pole_dir == d and pole_len >= p["pole_height_ratio"] * height
-                        kind = "flag" if flag else f"{shape}_break"
-                        if kind == "wedge_break" and (upper.slope + lower.slope) * d > 0:
-                            kind = "triangle_break"  # nêm chỉ đánh ngược dốc (nêm tăng → SELL); phá cùng dốc như tam giác
-                        with_slope = (upper.slope + lower.slope) * d > 0
-                        if kind == "channel_break" and p.get("channel_break") == "against_slope" and with_slope:
-                            continue  # kênh bị phá cùng chiều dốc (kênh giảm phá xuống / kênh tăng phá lên): bỏ
-                        target = edge_value + d * (pole_len if flag else height)
+                        kind = _break_kind(d, shape, pole_dir, pole_len, height, upper, lower, p)
+                        if kind is None:
+                            continue
+                        target = edge_value + d * (pole_len if kind == "flag" else height)
                         extreme = bars.l[start:k + 1].min() if d == B else bars.h[start:k + 1].max()
                         out.append(Signal(k, d, kind, edge_value, target,
                                           f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",
@@ -237,6 +246,74 @@ def scan_all(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Sign
         from playbook import reversals
         out += reversals.scan(_bars(df, swing, p["atr"]), p, start)
     return sorted(out, key=lambda s: s.k)
+
+
+@dataclass(frozen=True)
+class Pending:
+    """Mẫu hình đang hình thành tới nến cuối đã đóng: nến kế tiếp đóng cửa vượt `trigger` → tín hiệu `kind`."""
+    direction: Direction
+    kind: str
+    line: float      # giá trị cạnh tại nến kế tiếp
+    trigger: float   # cạnh ± break_atr × ATR
+    target: float    # measured move
+    sl: float        # SL nếu vào ở `trigger` (cùng cách đặt như `patterns`)
+    atr: float
+    detail: str
+    edges: tuple[Edge, ...]   # (cạnh trên, cạnh dưới) hoặc (neckline,)
+    shape: str                # channel / triangle / broadening / wedge / neckline
+    span: int                 # số nến từ điểm đầu mẫu hình tới nến kế tiếp
+    height: float             # chiều cao hai cạnh tại nến kế tiếp; neckline: khoảng đầu tới neckline
+    extreme: float | None     # đỉnh/đáy mô hình khi SL đặt ngoài cực trị; None = SL lùi vào trong cạnh
+
+
+def pending(df: pd.DataFrame, p: dict, swing: int) -> list[Pending]:
+    """Cùng quy tắc `scan` nhưng xét nến kế tiếp (chưa có): mức đóng cửa sẽ thành tín hiệu phá cạnh. Chỉ để hiển thị —
+    bot vẫn chỉ vào lệnh khi nến thật sự đóng vượt mức và qua mọi bộ lọc. Đỉnh/đáy mô hình (SL kiểu `extreme`) tính tới
+    nến cuối đã đóng."""
+    if len(df) < 2:
+        return []
+    bars = _bars(df, swing, p["atr"])
+    last, k = len(df) - 1, len(df)
+    a = bars.atr[last]
+    if not np.isfinite(a):
+        return []
+    tol, brk = p["zone_atr"] * a, p["break_atr"] * a
+    out: dict[tuple[Direction, str], Pending] = {}
+    for q in _picks(p):
+        upper = _edge(bars, UPPER, last, q, tol, brk, q["min_touches"])
+        lower = _edge(bars, LOWER, last, q, tol, brk, q["min_touches"])
+        found, two_edge = [], False
+        if upper is not None and lower is not None:
+            start = min(upper.i1, lower.i1)
+            u, lo = upper.value(k), lower.value(k)
+            height, span = u - lo, k - start
+            two_edge = span >= q["min_bars"] and q["min_height_atr"] * a <= height <= q["max_height_atr"] * a
+            if two_edge:
+                shape = _shape(upper, lower, span, height, q)
+                pole_dir, pole_len = _pole(bars, start, q)
+                detail = f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}"
+                for d, v in ((B, u), (S, lo)):
+                    kind = _break_kind(d, shape, pole_dir, pole_len, height, upper, lower, q)
+                    if kind is not None:
+                        found.append((d, kind, v, v + d * (pole_len if kind == "flag" else height), start, detail,
+                                      (upper, lower), shape, height))
+        if not two_edge:  # như scan: neckline chỉ xét khi không có mẫu hình hai cạnh hợp lệ
+            for side, edge in ((UPPER, upper), (LOWER, lower)):
+                if edge is None or edge.touches < q["neck_touches"]:
+                    continue
+                v, d = edge.value(k), (B if side == UPPER else S)
+                seg = slice(edge.i1, k)
+                head = (v - bars.l[seg].min()) if d == B else (bars.h[seg].max() - v)
+                found.append((d, "neckline_break", v, v + d * head, edge.i1, f"neckline {edge.touches} chạm", (edge,),
+                              "neckline", head))
+        for d, kind, v, target, start, detail, edges, shape, height in found:
+            extreme = bars.l[start:k].min() if d == B else bars.h[start:k].max()
+            extreme_sl = kind in EXTREME_SL or q.get("sl_mode") == "extreme"
+            sl = extreme - d * q.get("sl_extreme_atr", 0.2) * a if extreme_sl else v - d * q["sl_break_atr"] * a
+            out.setdefault((d, kind), Pending(d, kind, float(v), float(v + d * brk), float(target), float(sl), float(a),
+                                              detail, edges, shape, k - start, float(height),
+                                              float(extreme) if extreme_sl else None))
+    return list(out.values())
 
 
 def _confirm(sig: Signal, close: np.ndarray) -> Signal | None:

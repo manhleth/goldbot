@@ -21,6 +21,8 @@ interface Props {
   /** Nét chỉ đọc (vd trendline bot đã vẽ). */
   fixed?: Shape[];
   colors: Record<string, string>;
+  /** Khung chart đang xem: ghi vào nét vẽ mới. */
+  tf?: string;
 }
 
 interface Px { x: number; y: number }
@@ -51,7 +53,7 @@ const typing = (e: KeyboardEvent) => {
 
 /** Lớp SVG phủ lên chart: vẽ trendline / đường ngang / vùng; con trỏ: bấm chọn, kéo nét hoặc kéo đầu mút để sửa;
  *  Delete xoá nét đang chọn, Ctrl+Z / Ctrl+Y hoàn tác / làm lại, Esc huỷ. */
-export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: Props) {
+export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors, tf }: Props) {
   const { shapes, tool, role, selected } = editor;
   const svgRef = useRef<SVGSVGElement>(null);
   const self = useRef(Symbol("layer")).current;
@@ -187,8 +189,8 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors }: 
     const points = [...draft, toPoint(at.l, at.p)];
     const kind: ShapeKind = isLevelTool(tool) ? "level" : tool;
     if (points.length < POINTS_NEEDED[kind]) { setDraft(points); return; }
-    const shape: Shape = isLevelTool(tool) ? { id: newShapeId(), kind, role: "note", tag: tool, points }
-      : { id: newShapeId(), kind, role, points };
+    const shape: Shape = isLevelTool(tool) ? { id: newShapeId(), kind, role: "note", tag: tool, points, tf }
+      : { id: newShapeId(), kind, role, points, tf };
     // mỗi loại vào / SL / TP chỉ một mức: đặt lại thì thay mức cũ
     editor.change([...shapes.filter((s) => !(shape.tag && s.tag === shape.tag)), shape]);
     editor.setSelected(shape.id);

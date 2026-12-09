@@ -9,7 +9,7 @@ import { Panel } from "../components/layout/Panel";
 import { Split } from "../components/layout/Split";
 import { ReviewWorkbench } from "../components/trades/ReviewPanel";
 import { KIND_LABEL, label } from "../lib/labels";
-import { dateShort, fmt, money, pct, pctValue, signed, signedMoney, timeLocal } from "../lib/format";
+import { dateShort, fmt, money, pct, pctValue, signed, signedMoney, TF_SECONDS, timeLocal } from "../lib/format";
 import type { Shape } from "../lib/drawing";
 
 const ZONE_COLOR = "#ab47bc";     // vùng S/R chứa cực trị mô hình
@@ -20,7 +20,6 @@ const PATTERN_COLOR = "#ffffff";
 const SQUEEZE_COLOR = "#ff9800";  // trendline nén ngược chiều (chặn lệnh đảo chiều)
 const OTHER_ZONES = 4;          // số vùng S/R khác (gần giá vào nhất) vẽ thêm cho bối cảnh
 const FOCUS_MAX_BARS = 200;     // mở chart tối đa N nến (khung tín hiệu) trước tín hiệu
-const TF_SEC: Record<string, number> = { M15: 900, H1: 3600, H2: 7200, H4: 14400, D1: 86400 };
 const EXIT_TEXT: Record<string, string> = { sl: "SL", tp: "TP", time: "hết hạn", end_of_data: "đang chạy", breakeven: "hòa vốn" };
 
 const scopeOf = (s: ReversalSignal) => `reversal:${s.key}`;
@@ -194,7 +193,7 @@ function storyShapes(d: ReversalChartData, signal: ReversalSignal): Shape[] {
 function focusOf(st: ReversalStory, signal: ReversalSignal): number {
   const times = [...st.points.map((p) => p.t), ...st.touches.map((x) => x.t),
     ...st.choch.map((c) => c.swing_time ?? c.bar_time)];
-  return Math.max(Math.min(signal.time, ...times), signal.time - FOCUS_MAX_BARS * (TF_SEC[signal.tf] ?? 3600));
+  return Math.max(Math.min(signal.time, ...times), signal.time - FOCUS_MAX_BARS * (TF_SECONDS[signal.tf] ?? 3600));
 }
 
 /** Danh sách điều kiện vào lệnh: đạt / không đạt + bằng chứng có số liệu + điểm yếu. */

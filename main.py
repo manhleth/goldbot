@@ -254,11 +254,14 @@ def cmd_report(cfg: dict, args) -> int:
 
 
 def cmd_reviews(cfg: dict, args) -> int:
+    from journal.drawing_plans import PlanStore
     from journal.reviews import ReviewStore
-    from stats.review_report import build
+    from stats.review_report import build, plans_section
 
     with ReviewStore(ROOT / cfg["review"]["db"]) as store:
         text = build(store.reviewed(), cfg["review"])
+    with PlanStore(ROOT / cfg["web"]["drawing_plans"]["db"]) as plans:
+        text += plans_section(plans.rows(), plans.stats())
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
         print(f"Đã ghi {args.out}")
@@ -371,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--db")
     rp.add_argument("--run")
     rp.set_defaults(func=cmd_report)
-    vp = sub.add_parser("reviews", help="xuất nhận xét + nét vẽ tay của từng lệnh (để tìm lỗi lặp lại)")
+    vp = sub.add_parser("reviews", help="xuất nhận xét + nét vẽ tay của từng lệnh + phương án từ nét vẽ (để tìm lỗi lặp lại)")
     vp.add_argument("--out", help="ghi ra file markdown thay vì in")
     vp.set_defaults(func=cmd_reviews)
     return parser

@@ -289,3 +289,59 @@ export interface ReversalChartData extends ReviewChartData {
   story: ReversalStory;
 }
 export interface ReviewedRow { scope: string; verdict: string | null; updated_at: string }
+
+/** Bản đồ thị trường của một bot (trang Tổng quan, /api/market-map, web/services/market_map.py). */
+export interface MarketMapGate { name: string; state: number; allow: number[]; detail: string }
+export interface MarketMapZone {
+  tf: string; low: number; high: number; role: "resistance" | "support" | "inside"; touches: number;
+  distance: number; distance_atr: number | null;
+}
+/** Đường để vẽ khi bấm điểm vào: side +1 nối đáy, −1 nối đỉnh; broken = cạnh sẽ bị phá; giờ = UTC giây. */
+export interface MarketMapLine {
+  label: string; side: number; broken: boolean; points: [number, number][]; extend_to: number; marks: { t: number; p: number }[];
+}
+/** Một lý do: ok true = đạt, false = chặn (block = mã lý do bot bỏ), null = thông tin. */
+export interface MarketMapReason { ok: boolean | null; text: string; block: string | null }
+export type EntryStatus = "ready" | "against_filter" | "learning" | "sl_too_far" | "line_used" | "sr_room" | "weak_rr";
+export interface MarketMapEntry {
+  id: string; source: "pattern" | "trendline" | "drawing"; tf: string; kind: string; direction: Dir; level: number; line: number;
+  sl: number; target: number | null; rr: number | null; atr: number; condition: string; status: EntryStatus;
+  distance: number; distance_atr: number | null; lines: MarketMapLine[]; reasons: MarketMapReason[];
+  /** Mốc thời gian đầu tiên (unix giây) khi điểm vào không có đường nào, vd vùng/mức bạn vẽ. */
+  start?: number;
+}
+export interface MarketMap {
+  bot: string; method: string; price: number; time: string; error?: string;
+  trend: {
+    frames: { tf: string; state: number; text: string; close: number; ema_fast: number; ema_slow: number }[];
+    environment: { tf: string; adx: number; state: string };
+    gates: MarketMapGate[]; allowed: Dir[];
+  };
+  zones: MarketMapZone[];
+  entries: MarketMapEntry[];
+  /** Quy tắc chung của bot cho mọi điểm vào (thoát lệnh, kiểm tra lúc nến đóng). */
+  notes: string[];
+}
+
+/** Kết quả theo dõi một phương án từ nét vẽ (nến đã đóng sau lúc lập). */
+export type PlanOutcomeStatus = "pending" | "open" | "win" | "loss" | "timeout" | "expired" | "invalidated" | "withdrawn";
+export interface PlanOutcome {
+  status: PlanOutcomeStatus; entry_time?: string | null; entry_real?: number | null; sl_real?: number | null;
+  exit_time?: string | null; exit?: number | null; r?: number | null; outcome_note?: string | null;
+}
+export type PlanVerdict = "agree" | "disagree";
+interface PlanReviewFields { outcome: PlanOutcome; verdict: PlanVerdict | null; note: string | null; created_at: string | null }
+/** Phương án từ nét vẽ tay (web/services/drawing_plans.py): cùng dạng điểm vào để vẽ/mô tả trên chart. */
+export interface DrawingPlan extends MarketMapEntry, PlanReviewFields { plan_id: number | null }
+export interface PlanHistoryRow extends PlanReviewFields {
+  plan_id: number; kind: string; tf: string; direction: Dir; level: number; sl: number; tp: number;
+}
+export interface PlanStat {
+  kind: string; total: number; done: number; wins: number; avg_r: number | null; expired: number;
+  agree: { n: number; avg_r: number | null }; disagree: { n: number; avg_r: number | null };
+}
+export interface DrawingPlans {
+  bot: string; error?: string; price: number; drawings: number; state: "empty" | "waiting" | "ready";
+  drawn_at: string | null; ready_at: string | null; batch_at: string | null; quiet_minutes: number;
+  plans: DrawingPlan[]; history: PlanHistoryRow[]; stats: PlanStat[];
+}

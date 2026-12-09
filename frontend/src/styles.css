@@ -146,3 +146,11 @@ body.resizing-column { cursor: row-resize; }
 .chart-loading { position: absolute; left: 12px; top: 10px; z-index: 4; font-size: 11px; color: var(--muted);
   background: rgba(19, 23, 34, .85); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
 .analysis-box { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mantine-color-blue-6); background: var(--mantine-color-default-hover); border-radius: 4px; }
+
+/* Bản đồ thị trường: mỗi điểm vào tiềm năng một thẻ gọn */
+.mm-entry { padding: 4px 6px; border-left: 2px solid var(--line); background: rgba(255,255,255,.02); border-radius: 4px; cursor: pointer; }
+.mm-entry:hover { background: var(--card-hover); }
+.mm-entry.selected { border-left-color: var(--accent); background: rgba(57,135,229,.12); }
+.entry-card { position: absolute; left: 8px; top: 8px; z-index: 5; width: min(360px, 55%); max-height: calc(100% - 16px);
+  overflow: auto; padding: 8px 10px; background: rgba(22,25,33,.94); border: 1px solid var(--line-strong); border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4); }

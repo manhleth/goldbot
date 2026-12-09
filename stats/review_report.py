@@ -84,3 +84,27 @@ def build(rows: list[dict], cfg: dict) -> str:
         out += [f"- Nét vẽ: {_shape_line(s, roles)}" for s in r["shapes"] or [] if s.get("kind") != "level"]
         out.append("")
     return "\n".join(out)
+
+
+VERDICT_TEXT = {"agree": "đồng ý", "disagree": "không đồng ý", None: "chưa đánh giá"}
+
+
+def plans_section(rows: list[dict], stats: dict[str, dict]) -> str:
+    """Phương án bot lập từ nét vẽ tay (journal/drawing_plans.db): thống kê theo loại + từng phương án đã đánh giá /
+    đã kết thúc — để tìm điểm chung giữa nhận định của người dùng và kết quả, rồi đề xuất quy tắc + backtest."""
+    lines = ["", "## Phương án từ nét vẽ tay", ""]
+    if not rows:
+        return "\n".join([*lines, "Chưa có phương án nào."])
+    for s in stats.values():
+        avg = f"{s['avg_r']:+.2f}R" if s["avg_r"] is not None else "—"
+        lines.append(f"- {s['kind']}: {s['total']} phương án, {s['done']} đã kết thúc, thắng {s['wins']}, TB {avg}; "
+                     f"đồng ý {s['agree']['n']}, không đồng ý {s['disagree']['n']}")
+    lines.append("")
+    for r in rows:
+        if not (r["verdict"] or r["note"] or r["r"] is not None):
+            continue
+        res = f"{r['status']} {r['r']:+.2f}R" if r["r"] is not None else r["status"]
+        lines.append(f"- #{r['id']} {r['created_at'][:16]} {r['kind']}@{r['tf']} {'BUY' if r['direction'] > 0 else 'SELL'} "
+                     f"mức {r['level']:.2f} SL {r['sl']:.2f} TP {r['tp']:.2f} → {res}; bạn {VERDICT_TEXT[r['verdict']]}"
+                     + (f": {r['note']}" if r["note"] else ""))
+    return "\n".join(lines)

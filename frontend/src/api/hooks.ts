@@ -3,7 +3,7 @@ import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
   Analysis, BacktestMethod, BiasItem, BiasRequest, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
-  CloseResult, FeedChannel, FeedPost, LateResult, NewsResp, PositionsResp, Report,
+  CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, MarketMap, NewsResp, PlanVerdict, PositionsResp, Report,
   ReversalBacktest, ReversalChartData, ReversalList, ReversalOptions, ReviewChartData, ReviewItem, ReviewOptions, ReviewedRow, Run,
   SignalRow, Status, Trade,
 } from "./types";
@@ -109,6 +109,20 @@ export const useBotOverlays = (source: Source, since: number | null, enabled: bo
     queryFn: () => api<BotOverlays>(`/api/bot-overlays?${sourceQuery(source)}&since=${since}`),
   });
 
+/** Bản đồ thị trường của bot: xu hướng + bộ lọc chiều, vùng S/R mạnh, điểm vào tiềm năng (tính lại mỗi nến M15). */
+export const useMarketMap = (bot: string) =>
+  useQuery({
+    queryKey: ["market-map", bot], enabled: !!bot, refetchInterval: 60 * SECOND, placeholderData: keepPreviousData,
+    queryFn: () => api<MarketMap>(`/api/market-map?bot=${encodeURIComponent(bot)}`),
+  });
+
+/** Phương án từ nét vẽ tay trên chart chính, đối chiếu bộ lọc của bot `bot` (lập lại khi nét vẽ đã yên vài phút). */
+export const useDrawingPlans = (bot: string) =>
+  useQuery({
+    queryKey: ["drawing-plans", bot], enabled: !!bot, refetchInterval: 30 * SECOND, placeholderData: keepPreviousData,
+    queryFn: () => api<DrawingPlans>(`/api/drawing-plans?bot=${encodeURIComponent(bot)}`),
+  });
+
 export const useReviewOptions = () =>
   useQuery({ queryKey: ["review-options"], queryFn: () => api<ReviewOptions>("/api/review/options"), staleTime: Infinity });
 
@@ -171,6 +185,8 @@ export const actions = {
   stopBot: () => send("POST", "/api/bot/stop"),
   startNamedBot: (name: string) => send("POST", `/api/bots/${name}/start`),
   stopNamedBot: (name: string) => send("POST", `/api/bots/${name}/stop`),
+  reviewPlan: ({ id, verdict, note }: { id: number; verdict: PlanVerdict | null; note: string | null }) =>
+    send<{ plan_id: number }>("PUT", `/api/drawing-plans/${id}/review`, { verdict, note }),
   lateEntry: ({ name, key }: { name: string; key: string }) =>
     send<LateResult>("POST", `/api/bots/${name}/late`, { key }),
   addBias: (body: BiasRequest) => send<BiasItem>("POST", "/api/bias", body),

@@ -45,6 +45,7 @@ class OneEngine:
         self._spec = spec
         self._experience: Experience | None = None
         self.experience_at: pd.Timestamp | None = None
+        self._learning_window = (self.p.get("learning") or {}).get("window")  # trung bình công bố = cửa sổ của `gate`
 
     # ---------- dữ liệu ----------
     def market(self, base: pd.DataFrame, base_tf: str, now: pd.Timestamp) -> tuple[MarketData, Bars]:
@@ -71,7 +72,7 @@ class OneEngine:
         """Trade nháp mọi tín hiệu trong lịch sử đang có (cùng bộ mô phỏng với backtest)."""
         self._experience = paper_trade(self._signals(data, None), self.simulator(data, bars))
         self.experience_at = now
-        return self._experience.summary()
+        return self._experience.summary(self._learning_window)
 
     def needs_refresh(self, now: pd.Timestamp, hours: float) -> bool:
         return self.experience_at is None or now - self.experience_at >= pd.Timedelta(hours=hours)
@@ -109,7 +110,7 @@ class OneEngine:
         return [late_entry.check(o, sim.run(o, risk), price(o.direction), now, lc) for o in orders]
 
     def experience_summary(self) -> dict[str, tuple[int, float]]:
-        return self._experience.summary() if self._experience is not None else {}
+        return self._experience.summary(self._learning_window) if self._experience is not None else {}
 
     # ---------- dời SL ----------
     def trail_level(self, data: MarketData, bars: Bars, tf: str, direction: Direction,

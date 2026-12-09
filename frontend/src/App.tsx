@@ -6,7 +6,6 @@ import { NavRail } from "./components/layout/NavRail";
 import { Panel } from "./components/layout/Panel";
 import { TopBar } from "./components/layout/TopBar";
 import { TradesTable } from "./components/trades/TradesTable";
-import { ChartPage } from "./pages/ChartPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ReversalPage } from "./pages/ReversalPage";
 import { StatsPage } from "./pages/StatsPage";
@@ -15,7 +14,7 @@ import { useUi, type Page } from "./state/ui";
 
 const PAGES: Record<Page, () => ReactNode> = {
   overview: () => <OverviewPage />,
-  chart: () => <ChartPage />,
+  chart: () => <OverviewPage />,  // trang Biểu đồ cũ đã gộp vào Tổng quan (giá trị đã lưu trong trình duyệt)
   trades: () => <Panel title="Lịch sử lệnh"><TradesTable /></Panel>,
   signals: () => <StatsPage />,  // trang cũ (giá trị đã lưu trong trình duyệt) → tín hiệu nằm dưới Thống kê
   stats: () => <StatsPage />,

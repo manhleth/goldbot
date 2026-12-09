@@ -22,16 +22,16 @@ from web.services.mt5_gateway import MT5Gateway
 from web.services.signal_chart import BASE_TF, base_frame
 
 
-def _ts(t) -> int:
+def unix_time(t) -> int:
     return int(pd.Timestamp(t).timestamp())
 
 
 TF_RANK = {"W1": 0, "D1": 1, "H4": 2, "H2": 3, "H1": 4}
 
 
-def _until(df: pd.DataFrame, tf: str, until: int) -> int:
+def bar_time(df: pd.DataFrame, tf: str, until: int) -> int:
     """Thời điểm của nến thứ `until` (có thể vượt nến cuối) của khung `tf`."""
-    return _ts(df["time"].iat[-1] + (until - (len(df) - 1)) * tf_delta(tf))
+    return unix_time(df["time"].iat[-1] + (until - (len(df) - 1)) * tf_delta(tf))
 
 
 def _zone_source(data: MarketData, sr: dict, tf: str) -> pd.DataFrame:
@@ -53,10 +53,10 @@ def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int) -> l
         is_high, _ = ind.fractal_swings(df, tc["swing"], tc["swing"])
         for lo, hi, members in current_zones(df, tc["swing"], tc["lookback"], tc.get("max_age"), sr["tol_atr"],
                                             sr["min_touches"], sr["atr"]):
-            touches = [{"t": _ts(df["time"].iat[m]), "p": float(df["high" if is_high[m] else "low"].iat[m]),
+            touches = [{"t": unix_time(df["time"].iat[m]), "p": float(df["high" if is_high[m] else "low"].iat[m]),
                         "kind": "high" if is_high[m] else "low"} for m in members]
             cands.append({"tf": tf, "low": float(lo), "high": float(hi), "touches": touches,
-                          "start": touches[0]["t"], "extend_to": _until(df, tf, len(df) - 1 + extend_bars)})
+                          "start": touches[0]["t"], "extend_to": bar_time(df, tf, len(df) - 1 + extend_bars)})
     cands.sort(key=lambda z: (TF_RANK.get(z["tf"], 9), -len(z["touches"])))
     kept: list[dict] = []
     for z in cands:
@@ -70,13 +70,13 @@ def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int) -> l
             + [{**z, "role": "inside"} for z in inside])
 
 
-def _line_touches(df: pd.DataFrame, line: Line, side: int, swing: int, tol: float) -> list[dict]:
+def line_touches(df: pd.DataFrame, line: Line, side: int, swing: int, tol: float) -> list[dict]:
     """Đỉnh (đường nối đỉnh) / đáy (nối đáy) swing nằm trên đường trong dung sai, từ điểm đầu tới nay."""
     is_high, is_low = ind.fractal_swings(df, swing, swing)
     col, mask = ("low", is_low) if side > 0 else ("high", is_high)
     prices = df[col].to_numpy(float)
     idx = [i for i in range(line.i1, len(df)) if mask[i] and abs(prices[i] - float(line.value(i))) <= tol]
-    return [{"t": _ts(df["time"].iat[i]), "p": float(prices[i])} for i in idx]
+    return [{"t": unix_time(df["time"].iat[i]), "p": float(prices[i])} for i in idx]
 
 
 def key_trendlines(data: MarketData, tls: dict, ov: dict) -> list[dict]:
@@ -117,9 +117,9 @@ def key_trendlines(data: MarketData, tls: dict, ov: dict) -> list[dict]:
                 seen.add(key)
                 t = df["time"]
                 out.append({"tf": c["tf"], "swing": c["swing"], "side": side, "state": state, "touches": line.touches,
-                            "points": [[_ts(t.iat[line.i1]), float(line.p1)], [_ts(t.iat[line.i2]), float(line.p2)]],
-                            "extend_to": _until(df, c["tf"], c["until"]),
-                            "marks": _line_touches(df, line, side, c["swing"], rules.touch_tol_atr * c["atr"])})
+                            "points": [[unix_time(t.iat[line.i1]), float(line.p1)], [unix_time(t.iat[line.i2]), float(line.p2)]],
+                            "extend_to": bar_time(df, c["tf"], c["until"]),
+                            "marks": line_touches(df, line, side, c["swing"], rules.touch_tol_atr * c["atr"])})
     return out
 
 
@@ -149,11 +149,21 @@ def setups(journal, run_id: str | None, since: pd.Timestamp | None, limit: int) 
         meta = json.loads(s["meta"])
         if not meta.get("edges"):
             continue
-        out.append({"id": s["id"], "time": _ts(s["time"]), "direction": s["direction"], "key": s["setup_key"] or s["setup"],
+        out.append({"id": s["id"], "time": unix_time(s["time"]), "direction": s["direction"], "key": s["setup_key"] or s["setup"],
                     "tf": meta.get("tf"), "accepted": bool(s["accepted"]), "reject": s["reject_reason"],
-                    "breakout": _ts(meta.get("breakout_time") or s["time"]),
-                    "edges": [[_ts(t1), float(p1), _ts(t2), float(p2)] for t1, p1, t2, p2 in meta["edges"]]})
+                    "breakout": unix_time(meta.get("breakout_time") or s["time"]),
+                    "edges": [[unix_time(t1), float(p1), unix_time(t2), float(p2)] for t1, p1, t2, p2 in meta["edges"]]})
     return out
+
+
+def market_data(cfg: dict, gateway: MT5Gateway, days: int, now: pd.Timestamp) -> MarketData | None:
+    """Thị trường như bot dựng: nến M15 `days` ngày gần nhất (MT5, không có thì cache), khung lớn gộp theo UTC, chỉ nến
+    đã đóng tới `now`."""
+    base = base_frame(cfg, gateway, now - pd.Timedelta(days=days), now)
+    if base is None or base.empty:
+        return None
+    spec = load_spec(spec_path(Path(cfg["data"]["cache_dir"]), cfg["symbol"]), cfg)
+    return build_market(base, BASE_TF, cfg, spec, now)[0]
 
 
 class BotOverlays:
@@ -168,11 +178,7 @@ class BotOverlays:
         self._cache: dict[str, tuple[float, dict]] = {}
 
     def _market(self, now: pd.Timestamp) -> MarketData | None:
-        base = base_frame(self._cfg, self._gateway, now - pd.Timedelta(days=self._oc["history_days"]), now)
-        if base is None or base.empty:
-            return None
-        spec = load_spec(spec_path(Path(self._cfg["data"]["cache_dir"]), self._cfg["symbol"]), self._cfg)
-        return build_market(base, BASE_TF, self._cfg, spec, now)[0]
+        return market_data(self._cfg, self._gateway, self._oc["history_days"], now)
 
     def structure(self, method: str) -> dict:
         """{method, sr, trendlines} cho phương pháp `method` (playbook.yaml)."""

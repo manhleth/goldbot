@@ -3,20 +3,22 @@ import {
   createChart, CrosshairMode, LineStyle,
   type IChartApi, type IPriceLine, type ISeriesApi, type ITimeScaleApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import { useAnalysis, useBotOverlays, useCandles, useNews, usePositions, useTrades } from "../../api/hooks";
-import type { Analysis, BotIchimoku, BotOverlays, Candle, ZoneOverlay } from "../../api/types";
+import { useAnalysis, useBotOverlays, useCandles, useDrawingPlans, useMarketMap, useNews, usePositions, useTrades } from "../../api/hooks";
+import type { Analysis, BotIchimoku, BotOverlays, Candle, MarketMapEntry, ZoneOverlay } from "../../api/types";
 import type { Shape } from "../../lib/drawing";
-import { isoSeconds, TZ_OFFSET } from "../../lib/format";
-import { SETUP_ABBR } from "../../lib/labels";
+import { isoSeconds, TF_SECONDS, TZ_OFFSET } from "../../lib/format";
+import { SETUP_ABBR, kindLabel } from "../../lib/labels";
 import { useUi, type Overlay } from "../../state/ui";
 import type { ShapeEditor } from "../../state/shapeEditor";
 import { emaPoints, useCandleHistory } from "../../state/candleHistory";
 import { CHART } from "../../theme";
+import { EntryFocusCard } from "../market/EntryFocusCard";
 import { DrawingLayer, type ChartApi } from "./DrawingLayer";
 
-const TF_SECONDS: Record<string, number> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H2: 7200, H4: 14400, D1: 86400, W1: 604800 };
 const FVG_EACH_SIDE = 3;
 const SETUP_EDGE_BARS = 6;  // cạnh mẫu hình kéo dài tới sau nến phá (giống ảnh lý do vào lệnh)
+const FOCUS_PAD_BARS = 12;  // bấm điểm vào: chừa thêm N nến trước điểm đầu mẫu hình / sau nến hiện tại
+const FOCUS_CARD_SHARE = 0.4;  // phần bên trái khung nhìn để trống cho thẻ lý do (mẫu hình nằm phần còn lại)
 const ROLE = {
   resistance: { color: "#ef5350", name: "Kháng cự" },
   support: { color: "#2f80ed", name: "Hỗ trợ" },
@@ -24,6 +26,7 @@ const ROLE = {
 };
 const LINE_COLOR = { support: "#2f80ed", resistance: "#ef5350" };
 const SETUP_COLOR: Record<string, string> = { BUY: "#5b9cf0", SELL: "#e68a3a", NEUTRAL: "#787b86" };
+const ENTRY_FADED: Record<string, string> = { BUY: "rgba(91,156,240,.45)", SELL: "rgba(230,138,58,.45)" };
 
 /** [đường, màu, độ dày] Ichimoku của bot. */
 const ICHIMOKU_LINES: [Exclude<keyof BotIchimoku, "tf" | "own">, string, 1 | 2][] = [
@@ -152,6 +155,17 @@ function botShapes(bot: BotOverlays | undefined, ov: Record<Overlay, boolean>): 
   return out;
 }
 
+/** Điểm vào đang chọn: cạnh mẫu hình / trendline (cạnh sẽ bị phá đậm hơn), đánh số từng đỉnh/đáy chạm. */
+function focusShapes(e: MarketMapEntry | null): Shape[] {
+  if (!e) return [];
+  return e.lines.map((l, i) => ({
+    id: `focus${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p })), extendTo: l.extend_to,
+    text: `${l.label} · ${l.marks.length} chạm`,
+    marks: l.marks.map((m, j) => ({ t: m.t, p: m.p, text: `${l.side > 0 ? "Đáy" : "Đỉnh"} ${j + 1}` })),
+    style: { color: SETUP_COLOR[e.direction], width: l.broken || e.source === "trendline" ? 2.5 : 1.5 },
+  }));
+}
+
 /** Nét vẽ tay trên chart chính (do ChartPanel giữ trạng thái và tự lưu). */
 export interface ChartDrawing {
   editor: ShapeEditor;
@@ -165,12 +179,17 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   const loadOlder = useRef(history.loadOlder);
   loadOlder.current = history.loadOlder;
   const analysis = useAnalysis(tf);
-  const { source } = useUi();
+  const { source, focus, setFocus } = useUi();
   const trades = useTrades(source);
   const news = useNews();
   const positions = usePositions();
   const since = history.bars[0]?.time ?? null;
   const bot = useBotOverlays(source, since, overlays.sr || overlays.trendlines || overlays.setups || overlays.ichimoku);
+  const botName = source.startsWith("bot:") ? source.slice(4) : "";
+  const map = useMarketMap(overlays.entries || focus ? botName : "");
+  const drawn = useDrawingPlans(botName);  // phương án từ nét vẽ: cùng cách chọn / vẽ / mô tả như điểm vào tiềm năng
+  const focused = useMemo(() => [...(map.data?.entries ?? []), ...(drawn.data?.plans ?? [])]
+    .find((e) => e.id === focus?.id) ?? null, [map.data, drawn.data, focus]);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -179,11 +198,13 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   const emaRef = useRef<Record<string, ISeriesApi<"Line">>>({});
   const ichiRef = useRef<Record<string, ISeriesApi<"Line">>>({});
   const linesRef = useRef<IPriceLine[]>([]);
+  const entryLinesRef = useRef<IPriceLine[]>([]);
   const barsRef = useRef<Bar[]>([]);
   const zonesRef = useRef<DrawZone[]>([]);
   const cloudRef = useRef<CloudPoint[]>([]);
   const lastTfRef = useRef<string | null>(null);
   const firstRef = useRef<number | null>(null);
+  const scrolledRef = useRef<string | null>(null);  // điểm vào + khung đã cuộn tới (chỉ cuộn một lần mỗi lần chọn)
   const LOAD_EDGE_BARS = 20;  // còn ≤ N nến bên trái khung nhìn thì nạp thêm nến cũ
   const [api, setApi] = useState<ChartApi | null>(null);
 
@@ -260,6 +281,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
       emaRef.current = {};
       ichiRef.current = {};
       linesRef.current = [];
+      entryLinesRef.current = [];
     };
   }, [drawZones]);
 
@@ -381,13 +403,62 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     }
   }, [positions.data, overlays.trades]);
 
+  // Điểm vào tiềm năng (bản đồ thị trường của bot đang chọn): bot sẽ vào = nét đứt đậm + SL; bị chặn = chấm mờ.
+  // Đang chọn một điểm vào: chỉ vẽ điểm đó với Vào / SL / mục tiêu.
+  useEffect(() => {
+    const series = candleRef.current;
+    if (!series) return;
+    entryLinesRef.current.forEach((l) => series.removePriceLine(l));
+    entryLinesRef.current = [];
+    if (focused) {
+      const add = (price: number | null, color: string, style: LineStyle, title: string, width: 1 | 2 = 1) => {
+        if (price != null) entryLinesRef.current.push(series.createPriceLine({ price, color, lineWidth: width, lineStyle: style, axisLabelVisible: true, title }));
+      };
+      add(focused.level, SETUP_COLOR[focused.direction], LineStyle.Solid, `Vào ${focused.direction}`, 2);
+      add(focused.sl, CHART.candleDown, LineStyle.Dashed, "SL");
+      add(focused.target, CHART.candleUp, LineStyle.Dashed, `Mục tiêu${focused.rr != null ? ` ${focused.rr.toFixed(1)}R` : ""}`);
+      return;
+    }
+    if (!overlays.entries) return;
+    for (const e of map.data?.entries ?? []) {
+      const ready = e.status === "ready";
+      const name = `${e.direction} ${kindLabel(`${e.kind}@${e.tf}`)}`;
+      entryLinesRef.current.push(series.createPriceLine({
+        price: e.level, color: ready ? SETUP_COLOR[e.direction] : ENTRY_FADED[e.direction], lineWidth: ready ? 2 : 1,
+        lineStyle: ready ? LineStyle.Dashed : LineStyle.SparseDotted, axisLabelVisible: ready, title: ready ? name : "",
+      }));
+      if (ready) entryLinesRef.current.push(series.createPriceLine({
+        price: e.sl, color: CHART.candleDown, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false,
+        title: `SL ${name}`,
+      }));
+    }
+  }, [map.data, overlays.entries, focused]);
+
+  // Chọn điểm vào: cuộn tới từ điểm đầu mẫu hình / trendline tới nến hiện tại (một lần, sau khi nến của khung đã nạp).
+  useEffect(() => {
+    const chart = chartRef.current;
+    const bars = barsRef.current;
+    if (!focused) { scrolledRef.current = null; return; }
+    if (!chart || !bars.length || lastTfRef.current !== tf) return;
+    const key = `${focused.id}:${tf}`;
+    if (scrolledRef.current === key) return;
+    scrolledRef.current = key;
+    const start = Math.min(focused.start ?? Infinity, ...focused.lines.map((l) => l.points[0][0])) + TZ_OFFSET;
+    const first = Math.max(0, bars.findIndex((b) => b.time >= start)) - FOCUS_PAD_BARS;
+    const to = bars.length + FOCUS_PAD_BARS;
+    chart.timeScale().setVisibleLogicalRange({ from: first - ((to - first) * FOCUS_CARD_SHARE) / (1 - FOCUS_CARD_SHARE), to });
+  }, [focused, history.bars, tf]);
+
   // Vùng S/R, FVG, OB, setup.
   useEffect(() => {
     zonesRef.current = zonesToDraw(analysis.data, barsRef.current, overlays);
     requestAnimationFrame(drawZones);
   }, [analysis.data, history.bars, overlays, drawZones]);
 
-  const fixed = useMemo(() => botShapes(bot.data, overlays), [bot.data, overlays]);
+  // Đang xem một điểm vào: chỉ giữ vùng S/R của bot làm nền, bỏ trendline / setup khác cho khỏi lẫn với cạnh mẫu hình.
+  const fixed = useMemo(() => (focused
+    ? [...botShapes(bot.data, { ...overlays, trendlines: false, setups: false }), ...focusShapes(focused)]
+    : botShapes(bot.data, overlays)), [bot.data, overlays, focused]);
 
   const axis = useMemo(() => ({
     times: history.bars.map((c) => c.time + TZ_OFFSET), step: TF_SECONDS[tf ?? "H1"] ?? 3600,
@@ -397,9 +468,10 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   return (
     <div className="chart-box" ref={boxRef}>
       <div className="chart-overlay" ref={overlayRef} />
-      {drawing && <DrawingLayer api={api} axis={axis} offset={TZ_OFFSET} fixed={fixed} {...drawing} />}
+      {drawing && <DrawingLayer api={api} axis={axis} offset={TZ_OFFSET} fixed={fixed} tf={tf ?? undefined} {...drawing} />}
       {error && <div className="chart-msg">{error}</div>}
       {history.loading && <div className="chart-loading">Đang nạp nến cũ…</div>}
+      {focused && <EntryFocusCard entry={focused} notes={map.data?.notes ?? []} onClose={() => setFocus(null)} />}
     </div>
   );
 }

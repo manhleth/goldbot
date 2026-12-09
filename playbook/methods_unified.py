@@ -95,7 +95,8 @@ TREND_METHODS = {"ema": _ema_trend, "structure": _structure_trend, "ichimoku": t
 MEMO_EXTRA = ("fib_pullback", "camarilla", "harmonic")  # hàm tín hiệu đắt (research/at_backtest.py nhớ kết quả)
 
 
-def _trend(data: MarketData, tf_cfg: dict) -> pd.DataFrame:
+def trend_frame(data: MarketData, tf_cfg: dict) -> pd.DataFrame:
+    """close_time, trend (+1/−1/0 theo `trend_filter.method`), fast_side (giá so với EMA nhanh) trên khung `tf`."""
     df = data.frame(tf_cfg["tf"])
     trend = TREND_METHODS[tf_cfg.get("method", "ema")](df, tf_cfg)
     fast_side = np.sign(df["close"] - ind.ema(df["close"], tf_cfg.get("fast", 50))).to_numpy()
@@ -252,7 +253,7 @@ def unified(data: MarketData, p: dict) -> Signals:
         for tf in hcfg["timeframes"]:
             orders += harmonic(data, {**hcfg, "tf": tf, "swing": hcfg["swing"][tf]}, p["code"], since)
     orders.sort(key=lambda o: o.time)
-    trend = _trend(data, p["trend_filter"]) if p["trend_filter"] else None
+    trend = trend_frame(data, p["trend_filter"]) if p["trend_filter"] else None
     reversals: list[Order] = []
     if "reversal" in p["triggers"]:  # đảo chiều bổ sung (playbook/reversal_zone.py, docs/methods/REVERSAL.md)
         orders, reversals = _reversal(data, p, orders, trend)

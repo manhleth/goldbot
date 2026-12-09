@@ -311,6 +311,10 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   `components/trades/ReviewPanel.tsx`) lưu vào `journal/reviews.db` (`journal/reviews.py`, API `web/routes/review.py`).
 - Khi người dùng nhờ "học từ nhận xét": chạy `python main.py reviews`, tìm lỗi lặp lại, đề xuất quy tắc xác định, backtest
   lại rồi mới áp dụng. Không để bot tự đổi quy tắc từ nhận xét.
+- Phương án từ nét vẽ (2026-12-09, `playbook/drawing_plan.py`, `web/services/drawing_plans.py`, `journal/drawing_plans.py`,
+  `web.drawing_plans`): hết vẽ 5 phút → bot lập phương án (bật/phá trendline, bật/phá vùng, mức Vào/SL/TP) kèm lý do, hiện ở
+  bản đồ thị trường; CHỈ đề xuất, người dùng Đồng ý/Không đồng ý + ghi chú. "Học" = theo dõi kết quả xác định trên nến đóng
+  sau lúc lập + thống kê theo loại × đánh giá (`python main.py reviews` có mục này); đổi quy tắc vẫn phải backtest.
 
 ## 19. Trang "Đảo chiều" — cùng chốt cách trade đảo chiều
 

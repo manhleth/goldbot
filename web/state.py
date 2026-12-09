@@ -8,9 +8,11 @@ from fastapi import Request
 from core.config import load_config
 from journal.db import Journal
 from news.store import NewsStore
-from web.services.bot_overlays import BotOverlays
+from web.services.bot_overlays import BotOverlays, market_data
 from web.services.feed_sync import FeedSyncer
 from web.services.market import MarketData
+from web.services.drawing_plans import DrawingPlans
+from web.services.market_map import MarketMap
 from web.services.mt5_gateway import MT5Gateway
 from web.services.processes import ManagedProcess
 from web.services.reversal_lab import ReversalLab
@@ -31,6 +33,9 @@ class AppState:
         self.gateway = MT5Gateway(self.cfg)
         self.market = MarketData(self.cfg, self.gateway)
         self.overlays = BotOverlays(self.cfg, self.gateway, self.root)
+        self.market_map = MarketMap(self.cfg, self.root,
+                                    lambda days, now: market_data(self.cfg, self.gateway, days, now))
+        self.drawing_plans = DrawingPlans(self.cfg, self.root, self.market_map)
         self.reversal_lab = ReversalLab(self.cfg, self.gateway, self.root)
         self.news = NewsStore(self.cfg["news"]["db"])
 

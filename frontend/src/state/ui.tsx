@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Source } from "../api/client";
 
-/** sr / trendlines / setups / ichimoku = lớp vẽ của bot (phương pháp ONE); fvg / ob / swings = phân tích cũ. */
-export type Overlay = "ema" | "sr" | "trendlines" | "ichimoku" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
+/** sr / trendlines / setups / ichimoku / entries = lớp vẽ của bot (phương pháp ONE); fvg / ob / swings = phân tích cũ. */
+export type Overlay = "ema" | "sr" | "trendlines" | "ichimoku" | "entries" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
 export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "reversal" | "telegram" | "backtest" | "config" | "logs";
 
 interface UiState {
@@ -14,10 +14,15 @@ interface UiState {
   setSource: (s: Source) => void;
   overlays: Record<Overlay, boolean>;
   toggleOverlay: (o: Overlay) => void;
+  /** Điểm vào tiềm năng đang xem trên biểu đồ (id + khung của bản đồ thị trường), không lưu. */
+  focus: EntryFocus | null;
+  setFocus: (f: EntryFocus | null) => void;
 }
 
+export interface EntryFocus { id: string; tf: string }
+
 const DEFAULT_OVERLAYS: Record<Overlay, boolean> = {
-  ema: true, sr: true, trendlines: true, ichimoku: true, fvg: false, ob: false, swings: false, setups: false, trades: true, news: true,
+  ema: true, sr: true, trendlines: true, ichimoku: true, entries: true, fvg: false, ob: false, swings: false, setups: false, trades: true, news: true,
 };
 const STORAGE_KEY = "goldbot.ui";
 
@@ -48,10 +53,11 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [tf, setTfState] = useState<string | null>(saved.tf ?? null);
   const [source, setSourceState] = useState<Source>(saved.source ?? "bot:swing");
   const [overlays, setOverlays] = useState({ ...DEFAULT_OVERLAYS, ...saved.overlays });
+  const [focus, setFocus] = useState<EntryFocus | null>(null);
 
   const setPage = useCallback((p: Page) => { setPageState(p); save({ page: p }); }, []);
   const setTf = useCallback((value: string) => { setTfState(value); save({ tf: value }); }, []);
-  const setSource = useCallback((s: Source) => { setSourceState(s); save({ source: s }); }, []);
+  const setSource = useCallback((s: Source) => { setSourceState(s); setFocus(null); save({ source: s }); }, []);
   const toggleOverlay = useCallback((o: Overlay) => {
     setOverlays((prev) => {
       const next = { ...prev, [o]: !prev[o] };
@@ -61,8 +67,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ page, setPage, tf, setTf, source, setSource, overlays, toggleOverlay }),
-    [page, setPage, tf, setTf, source, setSource, overlays, toggleOverlay],
+    () => ({ page, setPage, tf, setTf, source, setSource, overlays, toggleOverlay, focus, setFocus }),
+    [page, setPage, tf, setTf, source, setSource, overlays, toggleOverlay, focus],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

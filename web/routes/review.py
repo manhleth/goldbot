@@ -28,6 +28,7 @@ class Shape(BaseModel):
     points: list[Point]
     text: str | None = None
     tag: str | None = None    # kind "level": entry | sl | tp
+    tf: str | None = None     # khung chart lúc vẽ (phương án từ nét vẽ tính trên khung này)
 
 
 class Annotation(BaseModel):
