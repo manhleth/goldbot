@@ -4,7 +4,7 @@ import { IconAdjustments, IconClockPlay, IconPlayerPlay, IconPlayerStop } from "
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { actions, useAction } from "../../api/hooks";
-import type { BotSummary, LateSignal, RiskCaps } from "../../api/types";
+import type { BotSummary, LateSignal, NewsGuard, RiskCaps } from "../../api/types";
 import { RiskCapsInput } from "../common/RiskCapsInput";
 import { fmt, isoLocal, signed, signedMoney } from "../../lib/format";
 import { BOT_LABEL, REJECT_LABEL, kindLabel, label } from "../../lib/labels";
@@ -165,6 +165,34 @@ function Fact({ label: name, value, note }: { label: string; value: string; note
 }
 
 /** Vốn, rủi ro đang áp dụng (và vì sao bị chặn), lot tối đa, giới hạn số lệnh — đủ chữ, không cắt. */
+/** Chặn mở lệnh quanh tin mạnh / spread rộng (news/guard.py): đang hoãn, hoặc tin mạnh kế tiếp. */
+function NewsGuardLine({ guard }: { guard: NewsGuard | null }) {
+  if (!guard) return null;
+  const { block, next, pending } = guard;
+  const waiting = pending.length ? ` · ${pending.length} tín hiệu đang hoãn` : "";
+  if (block) {
+    const what = block.title ? `${block.title} · ${isoLocal(block.time)}` : block.detail;
+    const until = block.until ? ` · ${block.reason === "news_window" ? "tới" : "tối đa tới"} ${isoLocal(block.until)}` : "";
+    return (
+      <Tooltip multiline w={360} label="Bot không mở lệnh mới. Tín hiệu xuất hiện lúc này được hoãn và tự vào khi hết chặn nếu vẫn còn hiệu lực (chưa chạm SL, giá chưa chạy quá 0,5R). Lệnh đang mở vẫn giữ SL trên MT5.">
+        <Group gap={6} wrap="nowrap">
+          <Badge size="xs" color="orange" variant="light">{label(REJECT_LABEL, block.reason)}</Badge>
+          <Text size="xs" truncate style={{ flex: 1 }}>{what}{until}{waiting}</Text>
+        </Group>
+      </Tooltip>
+    );
+  }
+  const upcoming = next && Date.parse(next.time) > Date.now() ? next : null;
+  if (!upcoming && !waiting) return null;
+  return (
+    <Tooltip multiline w={360} label="Bot hoãn mở lệnh từ 30 phút trước tới ít nhất 30 phút sau tin USD mạnh, rồi chờ 2 nến M15 liên tiếp có biên độ bình thường (≤ 2 ATR trước tin), tối đa 4 giờ (config.yaml → bot_common.news_guard).">
+      <Text size="xs" c="dimmed" truncate>
+        {upcoming ? `Tin mạnh kế tiếp: ${upcoming.titles.join(", ")} · ${isoLocal(upcoming.time)}` : "Hết chặn tin"}{waiting}
+      </Text>
+    </Tooltip>
+  );
+}
+
 function RiskLine({ bot }: { bot: BotSummary }) {
   const cap = activeCap(bot);
   const pct = bot.risk_now ?? bot.risk_pct;
@@ -257,6 +285,7 @@ export function BotCard({ bot }: { bot: BotSummary }) {
       </Group>
 
       <RiskLine bot={bot} />
+      <NewsGuardLine guard={bot.news_guard} />
 
       <div className="kpi-grid">
         <Kpi label="Hôm nay" value={signedMoney(bot.pnl_today)} tone={bot.pnl_today} />

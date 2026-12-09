@@ -754,3 +754,19 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   `web.bot_overlays.ichimoku_bars`): Tenkan, Kijun, mây Senkou A/B (gồm 26 nến vẽ tới trước), Chikou của khung H4 bot dùng,
   mỗi nến chart lấy giá trị đã biết lúc nến đó đóng. Nguồn không dùng Ichimoku (bot trong ngày, backtest khác) → vẽ
   Ichimoku của bot swing (`web.bot_overlays.ichimoku_from`), `own: false`.
+
+## 2026-12-09 — Bot ONE live: hoãn vào lệnh quanh tin mạnh, đợi thị trường ổn định (người dùng yêu cầu)
+- **Quy tắc mới (live, cả 2 bot):** `bot_common.news_guard` (news/guard.py). Tin = lịch `news` (USD High + `manual_events`).
+  Chặn mở lệnh mới từ 30 phút trước tới ít nhất 30 phút sau giờ tin (`news_window`); sau đó chờ tới khi lần đầu có 2 nến
+  M15 liên tiếp (mở từ giờ tin, đã đóng) biên độ ≤ 2 ATR(14) M15 trước tin (`news_unsettled`), tối đa 240 phút. Ổn định
+  một lần là thôi chặn theo tin đó. Mọi lúc: spread > 40 point → `spread_wide`. Đây là quy tắc §6 CLAUDE.md mà bot ONE
+  còn thiếu. Lý do: người dùng sắp chạy tài khoản cent, lo trượt giá/spread giãn khi ra tin.
+- Tín hiệu bị chặn không bỏ mà **hoãn** (kv `guard_pending`): hết chặn thì bot tự vào nếu còn hiệu lực theo đúng quy tắc vào
+  trễ (`late_entry`: lệnh nháp còn mở, chưa chạm SL, giá chưa chạy quá 0,5R, ≤ 48 giờ), SL gốc, lot tính lại; lý do
+  `guard_delayed`. Đủ suất lệnh / kill switch / chặn tay vẫn bỏ như cũ. Vào trễ bằng nút bấm cũng bị chặn khi có tin.
+- Ngưỡng 2 ATR ≈ phân vị 95% biên độ nến M15 thường (2015–2026: P90 1,68, P95 2,08). Dữ liệu thật: NFP 04/12 nến tin
+  10,5 ATR → chặn 13:00–15:15 UTC; PCE 25/11 → ổn định sau 45 phút.
+- **Chưa backtest được:** lịch tin chỉ có từ 2026-11-22 (feed ForexFactory tuần hiện tại, không có lịch sử) → backtest
+  10 năm không đổi. Quy tắc chỉ hoãn/bỏ lệnh, không đổi SL/TP. Muốn đo cần nhập lịch tin lịch sử (CSV, `news/store.py`).
+- Giao diện: thẻ bot hiện đang hoãn (lý do, tin, tới giờ nào, số tín hiệu chờ) hoặc tin mạnh kế tiếp (`news_guard` trong
+  `/api/bots/summary`).

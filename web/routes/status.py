@@ -80,6 +80,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         open_legs = journal.rows("SELECT COUNT(*) AS n FROM live_legs WHERE status = 'open'")[0]["n"]
         heartbeat, experience = journal.get_kv("heartbeat"), journal.get_kv("experience")
         late = journal.get_kv("late_candidates")
+        guard = journal.get_kv("news_guard")
         initial = journal.get_kv("live_initial_equity")
         share = float(journal.get_kv("capital_share") or 1.0)
         capital = bot_settings.capital(journal, share, float(initial or 0.0))
@@ -109,6 +110,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         "capital_share": share,
         "experience": json.loads(experience) if experience else {},
         "late": _late_items(late, now),
+        "news_guard": json.loads(guard) if guard else None,
     }
 
 

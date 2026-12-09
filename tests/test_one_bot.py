@@ -301,3 +301,77 @@ def test_fixed_tp_and_max_hold_for_wave_orders():
     assert OneBot._exit_at(keep, T) == (T + pd.Timedelta(days=40)).isoformat()
     trail = _order(Direction.BUY, tp_dist=120.0)                                       # gồng: biến thể đã bỏ TP
     assert OneBot._take_profit(trail, 3600.0) is None and OneBot._exit_at(trail, T) is None
+
+
+# ---------- tin mạnh / spread: hoãn rồi vào khi ổn định ----------
+class GuardJournal(KVJournal):
+    def __init__(self):
+        super().__init__()
+        self.inserted, self.updated = [], []
+
+    def insert(self, table, rows):
+        self.inserted += rows
+
+    def update(self, table, column, key, fields):
+        self.updated.append((key, fields))
+
+
+class DecideEngine(FakeEngine):
+    def __init__(self, decisions):
+        super().__init__()
+        self.decisions = decisions
+
+    def decide(self, data, since):
+        return self.decisions
+
+
+def _guard_bot(tmp_path, decisions=()):
+    broker, journal = FakeBroker(), GuardJournal()
+    bot = _bot(broker, FakeStore(), DecideEngine(list(decisions)), journal=journal)
+    bot._stop_file, bot._cfg = tmp_path / "STOP", {}
+    bot.bc = {"comment": "ONE-SW", "method": "one_swing"}
+    bot._base = pd.DataFrame({"time": [T - pd.Timedelta(minutes=15)], "close_time": [T]})
+    return bot, broker, journal
+
+
+def _late(order, reason=None):
+    from playbook.late_entry import LateCheck
+    return LateCheck(order, reason, 3600.0, 3570.0, 3600.2, 0.0, T + pd.Timedelta(hours=48))
+
+
+def test_guard_defers_signal_then_enters_when_clear(tmp_path):
+    from news.guard import GuardBlock
+    order = _decision().order
+    bot, broker, journal = _guard_bot(tmp_path, [Decision(order, None)])
+    guard = GuardBlock("news_window", "FOMC", None, T + pd.Timedelta(minutes=30))
+    bot._enter(None, T, T, guard)
+    assert broker.sent == [] and journal.inserted[0]["reject_reason"] == "news_window"
+    assert [p["key"] for p in bot._pending()] == [order.key]
+    bot._retry_pending(None, None, T, guard)                                  # vẫn đang chặn → chờ
+    assert broker.sent == [] and len(bot._pending()) == 1
+    bot._late_checks = lambda data, bars, now, before=None: [_late(order)]
+    bot._retry_pending(None, None, T + pd.Timedelta(hours=1), None)          # hết chặn, còn hiệu lực → vào
+    assert len(broker.sent) == 1 and bot._pending() == []
+    assert journal.updated == [(order.key, {"accepted": 0, "reject_reason": "guard_delayed"})]
+    assert bot._store.legs[0]["reasons"][-1].startswith("Vào sau khi hết hoãn (news_window)")
+
+
+def test_pending_kept_only_for_temporary_reasons(tmp_path):
+    from dataclasses import replace
+    base = _decision().order
+    chased, hit, gone = (replace(base, key=k) for k in ("chased", "hit", "gone"))
+    bot, broker, _ = _guard_bot(tmp_path)
+    bot._save_pending([{"key": o.key, "reason": "news_window", "at": T.isoformat()} for o in (chased, hit, gone)])
+    bot._late_checks = lambda data, bars, now, before=None: [_late(chased, "late_chased"), _late(hit, "late_sl_hit")]
+    bot._retry_pending(None, None, T, None)
+    assert broker.sent == [] and [p["key"] for p in bot._pending()] == ["chased"]
+
+
+def test_limit_reason_wins_over_guard(tmp_path):
+    """Đủ suất lệnh → bỏ như thường (không hoãn), chỉ chặn tin/spread mới hoãn."""
+    from news.guard import GuardBlock
+    order = _decision().order
+    bot, broker, journal = _guard_bot(tmp_path, [Decision(order, None)])
+    bot._engine.p = {**bot._engine.p, "max_positions": 0}
+    bot._enter(None, T, T, GuardBlock("spread_wide", "spread 80 point > 40"))
+    assert journal.inserted[0]["reject_reason"] == "max_open_trades" and bot._pending() == []

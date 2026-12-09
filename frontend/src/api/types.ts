@@ -17,6 +17,14 @@ export interface BotSummary {
   risk_now: number | null; max_lot: number | null; risk_caps: [number, number][];
   /** Tín hiệu bị lỡ còn vào trễ được (bot kiểm tra mỗi chu kỳ, playbook/late_entry.py). */
   late: LateSignal[];
+  /** Chặn mở lệnh quanh tin mạnh / spread rộng (news/guard.py), cập nhật mỗi chu kỳ bot. */
+  news_guard: NewsGuard | null;
+}
+export interface NewsGuard {
+  checked_at: string;
+  block: { reason: string; detail: string; title: string | null; time: string | null; until: string | null } | null;
+  next: { time: string; titles: string[] } | null;
+  pending: string[];
 }
 export interface LateSignal {
   key: string; direction: Dir; time: string; sl: number | null; ref_entry: number | null; price: number;

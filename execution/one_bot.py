@@ -11,6 +11,9 @@ Chu kỳ (mỗi khi nến khung gốc đóng):
    vào kv `late_result`.
 7. đóng tay: người dùng bấm "Đóng" ở bảng lệnh mở → web ghi `run/bot_<tên>.close.json` → bot đóng lệnh, trả kết quả vào
    kv `close_result`, ghi trade với lý do thoát `manual`.
+8. tin mạnh / spread (news/guard.py, `bot_common.news_guard`): tín hiệu gặp cửa sổ tin, thị trường chưa ổn định sau tin
+   hoặc spread quá rộng → hoãn (kv `guard_pending`); hết chặn thì vào nếu còn hiệu lực theo đúng quy tắc vào trễ
+   (playbook/late_entry.py), lý do `guard_delayed`. Trạng thái chặn + tin kế tiếp → kv `news_guard` cho web.
 Mọi lệnh đi qua MT5Broker._send → kiểm tra tài khoản DEMO trước mỗi lệnh.
 """
 from __future__ import annotations
@@ -33,6 +36,10 @@ from execution.live_store import LiveStore
 from execution import bot_settings, manual_bias
 from execution.mt5_broker import BrokerError, DemoAccountRequired, MT5Broker
 from journal.db import Journal
+from news.calendar import build_calendar
+from news.guard import GUARD_REASONS, GuardBlock, news_block, spread_block, upcoming
+from news.models import NewsEvent
+from news.store import NewsStore
 from playbook import chart_svg
 from playbook.late_entry import LateCheck
 from playbook.orders import Order
@@ -44,6 +51,9 @@ from risk.management import improves, trading_date
 from risk.sizing import capped, capped_risk, lot_size
 
 log = logging.getLogger(__name__)
+
+# tín hiệu đang hoãn vẫn chờ khi kiểm tra lại gặp các lý do tạm thời này; lý do khác → bỏ (như tín hiệu thường)
+RETRY_REASONS = (*GUARD_REASONS, "late_not_filled", "late_chased")
 
 
 def bot_shutdown_file(root: Path, name: str) -> Path:
@@ -71,6 +81,7 @@ class OneBot:
         self._pb = load_playbook(root / self.bc["playbook"])
         self._journal = Journal(self.bc["journal"])
         self._store = LiveStore(self._journal)
+        self._news = NewsStore(cfg["news"]["db"])
         self._broker: MT5Broker | None = None
         self._source: MT5Source | None = None
         self._engine: OneEngine | None = None
@@ -184,7 +195,11 @@ class OneBot:
         self._sync(data)
         self._refresh_bias(now)
         self._manage(data, bars, now)
-        self._enter(data, t, now)
+        events = self._news_events(now)
+        guard = self._guard(now, events)
+        self._enter(data, t, now, guard)
+        self._retry_pending(data, bars, now, guard)
+        self._publish_guard(now, guard, events)
         self._publish_late(self._late_checks(data, bars, now))
         self._store.set_last_bar(t.isoformat())
 
@@ -276,28 +291,87 @@ class OneBot:
                              item["block"], item["ended_by"])
 
     # ---------- vào lệnh ----------
-    def _enter(self, data, t: pd.Timestamp, now: pd.Timestamp) -> None:
+    def _enter(self, data, t: pd.Timestamp, now: pd.Timestamp, guard: GuardBlock | None = None) -> None:
         step = self._base["close_time"].iat[-1] - self._base["time"].iat[-1]
         since = pd.Timestamp(self._journal.get_kv("last_signal_time") or (t - step).isoformat())
         decisions = sorted(self._engine.decide(data, since), key=lambda x: x.order.time)
+        deferred = []
         for decision in decisions:
-            reason = decision.reject or self._block_reason(decision, t, step)
+            reason = decision.reject or self._block_reason(decision, t, step, guard)
             accepted = reason is None and self._open(decision, now, data)
             self._journal.insert("signals", [signal_row(
                 self._run_id, self.bc["method"],
                 Outcome(decision.order, "filled" if accepted else "skipped", "" if accepted else (reason or "order_failed")))])
+            if reason in GUARD_REASONS:
+                deferred.append({"key": decision.order.key, "reason": reason, "at": now.isoformat()})
+                reason = f"{reason} — {guard.detail} → hoãn, vào khi ổn định nếu còn hiệu lực"
             log.info("[%s] Tín hiệu %s: %s", self.name, decision.order.key, "VÀO LỆNH" if accepted else reason)
+        if deferred:
+            self._save_pending(self._pending() + deferred)
         if decisions:
             self._journal.set_kv("last_signal_time", max(x.order.time for x in decisions).isoformat())
         elif since < t - step:
             self._journal.set_kv("last_signal_time", (t - step).isoformat())
 
-    def _block_reason(self, decision: Decision, t: pd.Timestamp, step: pd.Timedelta) -> str | None:
+    def _block_reason(self, decision: Decision, t: pd.Timestamp, step: pd.Timedelta,
+                      guard: GuardBlock | None = None) -> str | None:
         if self._stop_file.exists():
             return "stop_file"
         if decision.order.time < t - step:
             return "stale_signal"  # tín hiệu cũ (vd bot vừa khởi động) → không tự đuổi theo; vào trễ bằng nút bấm
-        return self._limit_reason(t, decision.order)
+        return self._limit_reason(t, decision.order) or (guard.reason if guard else None)
+
+    # ---------- tin mạnh / spread: hoãn rồi vào khi ổn định ----------
+    def _guard_cfg(self) -> dict | None:
+        g = self.bc.get("news_guard")
+        return g if g and g.get("enabled") else None
+
+    def _news_events(self, now: pd.Timestamp) -> list[NewsEvent]:
+        """Lịch tin đã lọc (`news`: tiền tệ, impact, manual_events); làm mới feed khi cũ (lỗi mạng chỉ log)."""
+        if self._guard_cfg() is None:
+            return []
+        nc = self._cfg["news"]
+        self._news.refresh_if_stale(nc["source_url"], now, nc["refresh_minutes"])
+        return build_calendar(self._news.all(), nc).events
+
+    def _guard(self, now: pd.Timestamp, events: list[NewsEvent] | None = None) -> GuardBlock | None:
+        """Lý do hoãn mở lệnh mới lúc này (spread, cửa sổ tin, chưa ổn định sau tin); None = được vào."""
+        g = self._guard_cfg()
+        if g is None:
+            return None
+        bid, ask = self._broker.quote()
+        events = self._news_events(now) if events is None else events
+        return spread_block((ask - bid) / self._broker.symbol_spec().point, g) or news_block(now, events, self._base, g)
+
+    def _pending(self) -> list[dict]:
+        return json.loads(self._journal.get_kv("guard_pending") or "[]")
+
+    def _save_pending(self, items: list[dict]) -> None:
+        self._journal.set_kv("guard_pending", json.dumps(items, ensure_ascii=False))
+
+    def _retry_pending(self, data, bars, now: pd.Timestamp, guard: GuardBlock | None) -> None:
+        """Tín hiệu đang hoãn: còn chặn → chờ; hết chặn → vào nếu còn hiệu lực theo quy tắc vào trễ."""
+        pending = self._pending()
+        if not pending or guard is not None:
+            return
+        checks = {c.order.key: c for c in self._late_checks(data, bars, now, before=now)}
+        keep = []
+        for item in pending:
+            note = f"Vào sau khi hết hoãn ({item['reason']}) {now:%d/%m %H:%M} UTC"
+            reason = self._enter_check(checks.get(item["key"]), now, data, note, "guard_delayed", guard)
+            log.info("[%s] Tín hiệu hoãn %s: %s", self.name, item["key"], "VÀO LỆNH" if reason is None else reason)
+            if reason in RETRY_REASONS:
+                keep.append(item)
+        self._save_pending(keep)
+
+    def _publish_guard(self, now: pd.Timestamp, guard: GuardBlock | None, events: list[NewsEvent]) -> None:
+        if self._guard_cfg() is None:
+            self._journal.set_kv("news_guard", "null")
+            return
+        self._journal.set_kv("news_guard", json.dumps({
+            "checked_at": now.isoformat(), "block": guard.as_dict() if guard else None,
+            "next": upcoming(now, events), "pending": [p["key"] for p in self._pending()],
+        }, ensure_ascii=False))
 
     def _open_groups(self, positions: dict) -> dict[int, str | None]:
         """Nhóm (meta `group`, vd lệnh sóng `reversal`) của từng vị thế đang mở, đọc từ live_legs."""
@@ -345,12 +419,12 @@ class OneBot:
         lc = self.bc.get("late_entry")
         return lc if lc and lc.get("enabled") else None
 
-    def _late_checks(self, data, bars, now: pd.Timestamp) -> list[LateCheck]:
+    def _late_checks(self, data, bars, now: pd.Timestamp, before: pd.Timestamp | None = None) -> list[LateCheck]:
         lc = self._late_rules()
         if lc is None:
             return []
-        step = self._base["close_time"].iat[-1] - self._base["time"].iat[-1]
-        before = self._base["close_time"].iat[-1] - step  # tín hiệu từ mốc này bot tự xử lý trong chu kỳ
+        if before is None:  # mặc định: tín hiệu từ giờ mở nến gốc mới nhất bot tự xử lý trong chu kỳ
+            before = self._base["time"].iat[-1]
         taken = {r["setup_key"] for r in self._journal.rows("SELECT setup_key FROM live_legs")}
         bid, ask = self._broker.quote()
         return self._engine.late_checks(data, bars, now, before, taken,
@@ -405,19 +479,29 @@ class OneBot:
         checks = self._late_checks(data, bars, now)
         self._publish_late(checks)
         found = next((c for c in checks if c.order.key == key), None)
+        reason = self._enter_check(found, now, data, f"Vào trễ bằng tay {now:%d/%m %H:%M} UTC", "late_manual",
+                                   self._guard(now))
+        if reason is None:
+            self._publish_late([c for c in checks if c.order.key != key])
+        return reason
+
+    def _enter_check(self, found: LateCheck | None, now: pd.Timestamp, data, note: str, tag: str,
+                     guard: GuardBlock | None) -> str | None:
+        """Vào một tín hiệu bị lỡ/hoãn nếu vẫn còn hiệu lực + qua giới hạn chung + không bị chặn tin/spread;
+        None = đã vào (signals: dòng cũ đổi lý do thành `tag`, thêm dòng filled), ngược lại mã lý do."""
         if found is None:
             return "late_missing"
-        reason = found.reason or self._limit_reason(self._base["close_time"].iat[-1], found.order)
+        reason = found.reason or self._limit_reason(self._base["close_time"].iat[-1], found.order) or (
+            guard.reason if guard else None)
         if reason:
             return reason
-        note = f"Vào trễ bằng tay {now:%d/%m %H:%M} UTC, giá {found.price:.2f} (gốc {found.ref_entry:.2f})"
         # SL tuyệt đối = mức SL gốc của tín hiệu → lot tính lại theo khoảng từ giá hiện tại
+        note = f"{note}, giá {found.price:.2f} (gốc {found.ref_entry:.2f})"
         order = replace(found.order, sl=found.sl, reasons=(*found.order.reasons, note))
         if not self._open(Decision(order, None), now, data):
             return "order_failed"
-        self._journal.update("signals", "setup_key", key, {"accepted": 0, "reject_reason": "late_manual"})
+        self._journal.update("signals", "setup_key", found.order.key, {"accepted": 0, "reject_reason": tag})
         self._journal.insert("signals", [signal_row(self._run_id, self.bc["method"], Outcome(order, "filled"))])
-        self._publish_late([c for c in checks if c.order.key != key])
         return None
 
     def _open(self, decision: Decision, now: pd.Timestamp, data) -> bool:

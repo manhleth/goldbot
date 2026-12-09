@@ -369,6 +369,15 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
     enabled: true
     max_age_hours: 48       # tín hiệu cũ hơn → hết hạn (còn phải: lệnh nháp vẫn đang mở, giá chưa qua SL)
     max_chase_r: 0.5        # giá đã chạy thuận quá 0.5R so với giá vào gốc → không đuổi
+  news_guard:               # tránh mở lệnh quanh tin mạnh (lịch `news`: USD High + manual_events), đợi ổn định (news/guard.py)
+    enabled: true           # tín hiệu bị chặn → hoãn; hết chặn thì tự vào nếu còn hiệu lực theo late_entry ở trên
+    before_minutes: 30      # chặn từ N phút trước giờ tin …
+    after_minutes: 30       # … tới ít nhất N phút sau giờ tin
+    calm_bars: 2            # rồi chờ N nến khung gốc (M15) liên tiếp sau tin có biên độ ≤ calm_range_atr × ATR trước tin
+    calm_range_atr: 2.0     # ≈ phân vị 95% biên độ nến M15 thường (2015–2026); NFP 04/12: nến tin 10.5 ATR, ổn định sau ~1h45
+    atr_period: 14
+    max_wait_minutes: 240   # quá N phút sau tin vẫn chưa ổn định → thôi chặn theo tin đó
+    max_spread_points: 40   # spread lúc vào > N point → hoãn (mọi lúc); demo thường 15–19 point — chỉnh theo tài khoản
   request_timeout_seconds: 90   # web chờ bot trả lời yêu cầu bấm tay (vào trễ, đóng tay); bot có thể đang bận chu kỳ
 
 bots:                       # mỗi bot một tiến trình, magic và journal riêng → chạy song song trên cùng tài khoản demo
