@@ -155,6 +155,18 @@ web:
     zones_each_side: 2               # số vùng S/R gần nhất vẽ mỗi phía (kháng cự trên, hỗ trợ dưới)
     lines_each_side: 1               # số trendline quan trọng nhất mỗi phía (nối đáy / nối đỉnh)
     broken_near_atr: 1.5             # đường đã phá chỉ vẽ khi giá đang cách đường ≤ N × ATR (đang retest)
+    setups_limit: 300                # số tín hiệu gần nhất vẽ cạnh mẫu hình
+    ichimoku_bars: 600               # số nến khung Ichimoku (H4) gần nhất vẽ Tenkan/Kijun/mây
+    ichimoku_from: one_swing_wave_tp # nguồn đang chọn không dùng Ichimoku → vẽ Ichimoku của phương pháp này (bot swing)
+    sr:                              # vùng S/R vẽ trên chart (tham khảo, rộng hơn bộ lọc của bot); null = dùng `sr` của phương pháp
+      frames: { W1: D1_long, D1: D1_long }   # D1_long = lịch sử D1 dài trong cache nối với nến D1 gần nhất
+      timeframes:
+        W1: { swing: 2, lookback: 260, max_age: null }   # 5 năm nến tuần
+        D1: { swing: 3, lookback: 750, max_age: 250 }
+        H4: { swing: 3, lookback: 300, max_age: 180 }
+      atr: 14
+      tol_atr: 0.5
+      min_touches: 2
   reversal_lab:             # trang "Đảo chiều": cùng xem/vẽ/nhận xét tín hiệu đảo chiều, so sánh cách trade
     default_method: one_swing_wave_tp  # phương pháp trong playbook.yaml có khối reversal.trade
     periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)
@@ -226,16 +238,6 @@ web:
         - one_swing_rev:inv_head_shoulders@H4:202601050800:BUY
         - one_swing_rev:wedge_break@H2:202609210600:SELL
         - one_swing_rev:head_shoulders@H2:202512081600:SELL
-    setups_limit: 300                # số tín hiệu gần nhất vẽ cạnh mẫu hình
-    sr:                              # vùng S/R vẽ trên chart (tham khảo, rộng hơn bộ lọc của bot); null = dùng `sr` của phương pháp
-      frames: { W1: D1_long, D1: D1_long }   # D1_long = lịch sử D1 dài trong cache nối với nến D1 gần nhất
-      timeframes:
-        W1: { swing: 2, lookback: 260, max_age: null }   # 5 năm nến tuần
-        D1: { swing: 3, lookback: 750, max_age: 250 }
-        H4: { swing: 3, lookback: 300, max_age: 180 }
-      atr: 14
-      tol_atr: 0.5
-      min_touches: 2
 
 blocked_windows_utc:        # days: 0=Thứ 2 ... 6=Chủ nhật
   - { days: [4], start: "20:00", end: "24:00" }

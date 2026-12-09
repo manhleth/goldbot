@@ -214,6 +214,8 @@ def _tp_dist(o: Order, zones: np.ndarray, atr: float, buffer_atr: float, mode: s
     zone = vùng S/R kế tiếp phía trước (không có vùng → chiều cao mô hình). Bỏ qua vùng cách giá vào < `skip_atr` × ATR."""
     d, entry = int(o.direction), o.meta["entry"]
     height = (o.meta["target"] - entry) * d
+    if mode == "height":  # TP = mục tiêu chiều cao mô hình (active-trading Lớp 7), không xét vùng S/R
+        return height, "chiều cao mô hình"
     gap = obstacle(zones, d, entry, skip_atr * atr if np.isfinite(atr) else 0.0)
     if gap is not None and np.isfinite(atr) and (mode == "zone" or gap - buffer_atr * atr < height):
         return gap - buffer_atr * atr, "vùng S/R"
@@ -236,15 +238,20 @@ REJECT_LABELS = {"no_atr": "Thiếu ATR", "sl_far": "SL quá xa", "rr_low": "R:R
 
 
 def with_sl(o: Order, tc: dict, atr: float) -> Order:
-    """Áp `sl_mode` của quy tắc lệnh: broken → SL sau mức vừa bị phá (meta `line`) `sl_buffer_atr` × ATR."""
-    if tc.get("sl_mode", "extreme") != "broken" or not np.isfinite(atr):
+    """Áp `sl_mode` của quy tắc lệnh: broken → SL sau mức vừa bị phá (meta `line`) `sl_buffer_atr` × ATR;
+    half → SL ở giữa mô hình: lùi nửa chiều cao từ neckline (active-trading Lớp 7, R:R ≈ 2 theo cấu trúc)."""
+    mode = tc.get("sl_mode", "extreme")
+    if mode not in ("broken", "half") or not np.isfinite(atr):
         return o
     d = int(o.direction)
-    sl = o.meta["line"] - d * tc["sl_buffer_atr"] * atr
+    if mode == "half":
+        sl = o.meta["line"] - d * 0.5 * abs(o.meta["target"] - o.meta["line"])
+    else:
+        sl = o.meta["line"] - d * tc["sl_buffer_atr"] * atr
     dist = (o.meta["entry"] - sl) * d
     if not dist > 0:
         return o
-    return dataclasses.replace(o, sl_dist=float(dist), meta={**o.meta, "sl_anchor": "broken"})
+    return dataclasses.replace(o, sl_dist=float(dist), meta={**o.meta, "sl_anchor": mode})
 
 
 def plan_trade(o: Order, tc: dict, zones: np.ndarray, atr: float) -> TradePlan:

@@ -74,8 +74,11 @@ class FakeStore:
 class FakeEngine:
     p = {"max_positions": 5, "risk_pct": 5.0, "risk_per_trade_money": 20}
 
-    def __init__(self, level=None):
-        self.level = level
+    def __init__(self, level=None, exits=None):
+        self.level, self.exits = level, exits or {}
+
+    def deferred_exits(self, data):
+        return self.exits
 
     def stop_distance(self, order, price):
         return order.sl_dist
@@ -158,6 +161,20 @@ def test_manage_closes_intraday_trade_at_exit_time():
     leg = _open_leg(exit_at=(T - pd.Timedelta(minutes=1)).isoformat())
     _bot(broker, FakeStore([leg]), FakeEngine(level=3590.0))._manage(None, None, T)
     assert broker.closed == [1] and broker.modified == []
+
+
+def test_manage_closes_on_signal_exit_found_after_entry():
+    """Lệnh Ichimoku: giờ thoát (Tenkan cắt ngược Kijun) chỉ biết sau giờ vào → đóng khi tín hiệu đã có, ghi lý do."""
+    broker = FakeBroker()
+    broker.open[1] = SimpleNamespace(ticket=1, sl=3570.0)
+    leg = _open_leg(trail=None, setup_key="one_swing_wave_tp:ichimoku@H4:202611221600:BUY")
+    store = FakeStore([leg])
+    _bot(broker, store, FakeEngine(exits={"other": T}))._manage(None, None, T)  # chưa cắt ngược → giữ
+    assert broker.closed == []
+    store = FakeStore([leg])
+    _bot(broker, store, FakeEngine(exits={leg["setup_key"]: T - pd.Timedelta(minutes=5)}))._manage(None, None, T)
+    assert broker.closed == [1] and broker.comment == "signal_exit"
+    assert store.updates[0][1]["exit_reason"] == "signal_exit"
 
 
 def test_risk_uses_bot_capital_share_plus_own_realized_pnl():

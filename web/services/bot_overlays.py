@@ -1,6 +1,6 @@
 """Lớp vẽ của bot trên chart chính — đúng code bot dùng: vùng S/R cứng (playbook/sr_zones.py), trendline đa tỉ lệ
-đang hiệu lực / vừa bị phá còn trong cửa sổ retest (playbook/tl_scales.py), cạnh mẫu hình của các tín hiệu đã quét.
-Thời gian trả về là Unix giây UTC."""
+đang hiệu lực / vừa bị phá còn trong cửa sổ retest (playbook/tl_scales.py), cạnh mẫu hình của các tín hiệu đã quét,
+Ichimoku khung của bot (khi phương pháp có trigger `ichimoku`, playbook/ichimoku.py). Thời gian trả về là Unix giây UTC."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,7 @@ from core.timeframes import tf_delta
 from data.history import load_spec, spec_path
 from playbook import indicators as ind
 from playbook.common import MarketData
+from playbook.ichimoku import overlay as ichimoku_overlay
 from playbook.runner import build_market, load_playbook
 from playbook.sr_zones import current_zones, weekly, zone_frame
 from playbook.trendlines import Line, LineRules, build
@@ -122,6 +123,16 @@ def key_trendlines(data: MarketData, tls: dict, ov: dict) -> list[dict]:
     return out
 
 
+def ichimoku_lines(data: MarketData, p: dict, fallback: dict, bars: int) -> dict | None:
+    """Tenkan/Kijun/mây/Chikou (giờ đóng nến) theo trigger `ichimoku` của phương pháp; phương pháp không dùng Ichimoku →
+    cấu hình của `fallback` (bot swing). `own` = phương pháp đang chọn có vào lệnh theo Ichimoku không."""
+    own = "ichimoku" in (p.get("triggers") or ())
+    cfg = p["ichimoku"] if own else fallback.get("ichimoku")
+    if not cfg:
+        return None
+    return {"tf": cfg["tf"], "own": own, **ichimoku_overlay(data.frame(cfg["tf"]), cfg.get("periods", (9, 26, 52)), bars)}
+
+
 def setups(journal, run_id: str | None, since: pd.Timestamp | None, limit: int) -> list[dict]:
     """Tín hiệu đã quét (có hình học mẫu hình) từ `since`, mới nhất trước."""
     where, params = ["meta IS NOT NULL"], []
@@ -176,12 +187,15 @@ class BotOverlays:
             tls = p.get("tl_scales") or pb["methods"][self._oc["trendlines_from"]]["tl_scales"]
             data = self._market(pd.Timestamp.now(tz="UTC"))
             if data is None:
-                return {"method": method, "sr": [], "trendlines": [], "error": "Không lấy được nến (MT5/cache)"}
+                return {"method": method, "sr": [], "trendlines": [], "ichimoku": None,
+                        "error": "Không lấy được nến (MT5/cache)"}
             oc = self._oc
             sr = oc.get("sr") or p.get("sr")
             payload = {"method": method,
                        "sr": key_zones(data, sr, oc["zones_each_side"], oc["extend_bars"]) if sr else [],
-                       "trendlines": key_trendlines(data, tls, oc)}
+                       "trendlines": key_trendlines(data, tls, oc),
+                       "ichimoku": ichimoku_lines(data, p, pb["methods"].get(oc.get("ichimoku_from"), {}),
+                                                  oc["ichimoku_bars"])}
             self._cache[method] = (time.monotonic(), payload)
             return payload
 

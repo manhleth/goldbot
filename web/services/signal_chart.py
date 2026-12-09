@@ -38,13 +38,14 @@ def base_frame(cfg: dict, gateway: MT5Gateway, start: pd.Timestamp, end: pd.Time
 def render_signal(signal: dict, cfg: dict, gateway: MT5Gateway, title: str) -> str | None:
     """SVG cho tín hiệu có hình học mẫu hình (meta); None nếu tín hiệu cũ chưa lưu meta hoặc thiếu dữ liệu nến."""
     meta = json.loads(signal["meta"]) if signal.get("meta") else None
-    if not meta or not meta.get("tf"):
+    tf = chart_svg.frame_tf(meta) if meta else None
+    if not tf:
         return None
     when = pd.Timestamp(signal["time"])
     base = base_frame(cfg, gateway, when - LOOKBACK, when + AFTER)
     if base is None or base.empty:
         return None
-    frame = base if meta["tf"] == BASE_TF else resample(base, meta["tf"])
+    frame = base if tf == BASE_TF else resample(base, tf)
     frame = frame[frame["close_time"] <= when + AFTER].reset_index(drop=True)
     d = 1 if signal["direction"] == "BUY" else -1
     at = frame[frame["close_time"] <= when]

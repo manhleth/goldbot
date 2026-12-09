@@ -23,6 +23,15 @@ Nguồn kiến thức: XAU-02 (lọc xu hướng EMA50/EMA200 H4), XAU-05 (phá 
 - `regime_exit` (tuỳ chọn): thoát theo trạng thái thị trường lúc vào lệnh (playbook/regime.py).
 - `weekend` (tuỳ chọn): giữ lệnh qua đêm, chỉ đóng lúc `flat` thứ Sáu; không vào lệnh từ `last_entry` thứ Sáu
   tới phiên tuần mới.
+Bộ "Active Trading" (docs/knowledge/active-trading.md mục 7–8, mặc định tắt hết):
+- `triggers` thêm `fib_pullback` (hồi Fibo hợp lưu 3 khung, playbook/fib_pullback.py), `false_break` (đánh ngược phá vỡ
+  sai ở biên hộp đi ngang, nhóm `fade`, playbook/false_break.py), `camarilla` (phá H4/L4 + đánh ngược H3/L3,
+  playbook/camarilla.py), `harmonic` (Gartley/Dơi/Bướm/Cua/ABCD, nhóm `harmonic`, playbook/harmonic.py), `ichimoku`
+  (Tenkan cắt Kijun thuận mây + Chikou, nhóm `ichimoku`, thoát khi cắt ngược, playbook/ichimoku.py).
+- `trend_filter.method: ichimoku` (playbook/ichimoku.py); `pivot_sentiment` (chỉ BUY trên PP ngày / SELL dưới PP).
+- `break_quality` (Q1–Q4 cho cú phá mẫu hình, playbook/break_quality.py); `breakout_entry` (vào khi vượt đỉnh mới sau
+  nhịp hồi, playbook/breakout_entry.py); `environment` (trạng thái ADX D1 → hệ số rủi ro / chặn, ghi meta env,
+  playbook/environment.py); `vol_exit` (đóng lệnh phá vỡ khi biến động lắng, playbook/vol_exit.py).
 Mọi lệnh mang khoá `<code>:<loại>@<khung>:...` để lớp học kinh nghiệm chấm điểm theo loại.
 """
 from __future__ import annotations
@@ -39,8 +48,16 @@ from playbook.methods_box import xau05
 from playbook.methods_trendline import tl_bounce
 from playbook.orders import Order, Signals
 from playbook.patterns import patterns
+from playbook.break_quality import apply_quality
+from playbook.breakout_entry import apply_new_high
+from playbook.camarilla import apply_pivot_sentiment, camarilla
 from playbook.channel_regime import apply_channel
 from playbook.context import annotate
+from playbook.environment import apply_environment
+from playbook.false_break import false_break
+from playbook.fib_pullback import fib_pullback
+from playbook.harmonic import harmonic
+from playbook.ichimoku import ichimoku_group, trend_ichimoku
 from playbook.macro import apply_macro, macro_series
 from playbook.regime import apply_regime_exit
 from playbook.rsi_course import apply_rsi_filters
@@ -53,6 +70,7 @@ from playbook.sr_zones import apply_sr, bounce, build_book
 from playbook.tl_scales import tl_retest
 from playbook.trend_structure import structure_trend
 from playbook.trendlines import LineRules
+from playbook.vol_exit import apply_vol_exit
 from risk.calendar import in_window, minutes
 
 
@@ -73,7 +91,8 @@ def _structure_trend(df: pd.DataFrame, tf_cfg: dict) -> np.ndarray:
                            tf_cfg.get("use_trendline", True))
 
 
-TREND_METHODS = {"ema": _ema_trend, "structure": _structure_trend}
+TREND_METHODS = {"ema": _ema_trend, "structure": _structure_trend, "ichimoku": trend_ichimoku}
+MEMO_EXTRA = ("fib_pullback", "camarilla", "harmonic")  # hàm tín hiệu đắt (research/at_backtest.py nhớ kết quả)
 
 
 def _trend(data: MarketData, tf_cfg: dict) -> pd.DataFrame:
@@ -220,6 +239,18 @@ def unified(data: MarketData, p: dict) -> Signals:
             orders += _rekey(found, p["code"], f"tl_bounce@{tf}")
     if "sr_reversal" in p["triggers"]:  # đảo chiều tại vùng S/R mạnh W1/D1 (playbook/sr_reversal.py)
         orders += sr_reversal(data, p["sr_reversal"], p["code"], p["patterns"].get("scan_since"))
+    since = p["patterns"].get("scan_since")
+    if "fib_pullback" in p["triggers"]:  # hồi Fibo hợp lưu 3 khung (active-trading A1), qua lọc như lệnh chính
+        orders += fib_pullback(data, p["fib_pullback"], p["code"], book, since)
+    fades: list[Order] = []
+    if "camarilla" in p["triggers"]:  # phá H4/L4 = lệnh chính; đánh ngược H3/L3 = nhóm fade
+        brk, fade_c = camarilla(data, p["camarilla"], p["code"], since)
+        orders += brk
+        fades += fade_c
+    if "harmonic" in p["triggers"]:  # lệnh LIMIT tại D, nhóm harmonic, chiều qua lọc EMA như lệnh chính
+        hcfg = p["harmonic"]
+        for tf in hcfg["timeframes"]:
+            orders += harmonic(data, {**hcfg, "tf": tf, "swing": hcfg["swing"][tf]}, p["code"], since)
     orders.sort(key=lambda o: o.time)
     trend = _trend(data, p["trend_filter"]) if p["trend_filter"] else None
     reversals: list[Order] = []
@@ -248,6 +279,10 @@ def unified(data: MarketData, p: dict) -> Signals:
         orders = apply_trend_strength(orders, data, p["trend_strength"])
     if p.get("rsi_course"):
         orders = apply_rsi_filters(orders, data, p["rsi_course"])
+    if p.get("pivot_sentiment"):  # chỉ BUY trên PP ngày / SELL dưới PP (playbook/camarilla.py)
+        orders = apply_pivot_sentiment(orders, data)
+    if p.get("break_quality"):  # Q1–Q4 cho cú phá mẫu hình (playbook/break_quality.py)
+        orders = apply_quality(orders, data, p["break_quality"], env_cfg=p.get("environment"))
     if p.get("regime_exit"):
         orders = apply_regime_exit(orders, data, p["regime_exit"])
     if p.get("breakeven"):
@@ -258,12 +293,25 @@ def unified(data: MarketData, p: dict) -> Signals:
     if reversals:  # lệnh đảo chiều không qua các bộ lọc của lệnh chính; trùng nến + chiều → giữ lệnh chính
         taken = {(o.time, o.direction) for o in orders}
         orders = sorted(orders + [o for o in reversals if (o.time, o.direction) not in taken], key=lambda o: o.time)
+    if "false_break" in p["triggers"]:  # đánh ngược phá vỡ sai ở biên hộp (active-trading A2), có quy tắc riêng
+        fades += false_break(data, p["false_break"], p["code"], trend, since)
+    if "ichimoku" in p["triggers"]:  # Ichimoku đứng riêng thành nhóm riêng (playbook/ichimoku.py, active-trading T6)
+        fades += ichimoku_group(data, p["ichimoku"], p["code"])
+    if fades:  # nhóm riêng (fade, ichimoku) không qua bộ lọc của lệnh chính; trùng nến + chiều → giữ lệnh chính
+        taken = {(o.time, o.direction) for o in orders}
+        orders = sorted(orders + [o for o in fades if (o.time, o.direction) not in taken], key=lambda o: o.time)
+    if p.get("breakout_entry"):  # vào khi vượt đỉnh mới sau nhịp hồi thay cho vào ngay nến phá
+        orders = apply_new_high(orders, data, p["breakout_entry"])
+    if p.get("environment"):  # trạng thái ADX D1: ghi meta env, hệ số rủi ro / chặn theo nhóm
+        orders = apply_environment(orders, data, p["environment"])
     if p.get("intraday"):
         orders = _intraday(orders, data.timezone, p["intraday"])
     if p.get("session_exit"):
         orders = _session_exit(orders, data.timezone, p["session_exit"])
     if p.get("weekend"):
         orders = _weekend(orders, data.timezone, p["weekend"])
+    if p.get("vol_exit"):  # đóng lệnh phá vỡ khi độ rộng Bollinger co lại (playbook/vol_exit.py)
+        orders = apply_vol_exit(orders, data, p["vol_exit"])
     if p.get("context"):
         orders = annotate(orders, data, trend, macro, p["context"]["adx"])
     return Signals(orders, [])

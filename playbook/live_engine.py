@@ -17,11 +17,16 @@ from playbook import late_entry
 from playbook.bias import apply_bias, load_bias
 from playbook.late_entry import LateCheck
 from playbook.common import MarketData
+from playbook.ichimoku import exit_times as ichimoku_exits
 from playbook.learning import Experience, gate, paper_trade
 from playbook.orders import Order
 from playbook.runner import METHODS, apply_variant, build_market, build_trail, trail_tfs
 from playbook.simulator import Bars, OrderSimulator, Outcome
 from risk.sizing import SymbolSpec
+
+
+# trigger → hàm (data, cfg, code) trả {khoá lệnh: giờ thoát} cho lệnh thoát theo tín hiệu xuất hiện sau giờ vào
+DEFERRED_EXITS: dict[str, Callable[[MarketData, dict, str], dict[str, pd.Timestamp]]] = {"ichimoku": ichimoku_exits}
 
 
 @dataclass(frozen=True)
@@ -119,6 +124,16 @@ class OneEngine:
             return None
         level = float(series.level[direction][last])
         return level if np.isfinite(level) else None
+
+    # ---------- thoát theo tín hiệu sau giờ vào ----------
+    def deferred_exits(self, data: MarketData) -> dict[str, pd.Timestamp]:
+        """Giờ thoát chỉ biết sau khi vào lệnh (vd Ichimoku: lần Tenkan cắt ngược Kijun đầu tiên), tính lại trên nến đã
+        đóng mỗi chu kỳ → khoá lệnh: giờ thoát — như `exit_at` của backtest."""
+        out: dict[str, pd.Timestamp] = {}
+        for trigger, exits in DEFERRED_EXITS.items():
+            if trigger in self.p.get("triggers", ()):
+                out.update(exits(data, self.p[trigger], self.p["code"]))
+        return out
 
     def stop_distance(self, order: Order, price: float) -> float | None:
         """Khoảng SL khi vào lệnh ở `price` (market): SL tuyệt đối nếu có, nếu không dùng sl_dist."""

@@ -14,6 +14,8 @@ const OVERLAYS: [Overlay, string, string][] = [
   ["ema", "EMA", "EMA50 / EMA200"],
   ["sr", "S/R bot", "Vùng kháng cự (đỏ) / hỗ trợ (xanh) gần giá nhất từ các đỉnh/đáy trong quá khứ mà bot dùng lọc lệnh"],
   ["trendlines", "Trendline", "Trendline quan trọng nhất mỗi phía (H4/D1) — nét đứt: đã phá, giá đang retest"],
+  ["ichimoku", "Ichimoku", "Ichimoku H4 của bot swing: Tenkan (xanh dương), Kijun (tím), mây Senkou A (xanh) / B (đỏ), "
+    + "Chikou (xám). Bot swing vào khi Tenkan cắt Kijun thuận mây + Chikou xác nhận, thoát khi cắt ngược"],
   ["setups", "Setup bot", "Cạnh mẫu hình các tín hiệu bot đã quét (nét đứt mờ: bị bỏ qua)"],
   ["trades", "Lệnh", "Điểm vào/thoát và SL/TP lệnh đang mở"],
   ["news", "Tin", "Tin kinh tế Mỹ"],

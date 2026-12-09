@@ -696,3 +696,61 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   +269.751$ | cả 3 +125.166$. Từ 2025: gốc +280.090$ | đi ngang +214.105$ | xu hướng +222.420$ | đi ngang + xu hướng +186.070$.
 - Kết luận: chờ nến xác nhận làm kém đi (vào trễ, giá xấu). Lọc xu hướng / đi ngang tăng E mỗi lệnh nhưng bỏ nhiều lệnh lãi
   (tổng R giảm), tiền 10 năm tăng nhưng từ 2025 giảm, mẫu 13–51 lệnh mỗi nhóm → không ổn định, chưa áp dụng.
+
+## 2026-12-08 — Kiến thức: bộ "Active Trading" cấp 2–4 (không đổi bot)
+- Đọc 3 PDF người dùng gửi (Maxpro.vn, bản dịch giáo trình BabyPips: S/R, nến, Fibo, MA, chỉ báo, mô hình giá, pivot, phân kỳ,
+  Elliott, harmonic, môi trường thị trường, phá vỡ / phá vỡ sai, cơ bản, cặp chéo, đa khung) → docs/knowledge/active-trading.md:
+  tóm tắt từng lớp, chỗ sai trong tài liệu (Camarilla, Gartley, MACD…), đối chiếu với bot, phương pháp đề xuất "ONE-MT"
+  (môi trường ADX D1 → rủi ro theo môi trường, lọc chất lượng cú phá khi đi ngang, fade phá giả D1/H4 khi đi ngang,
+  hồi Fibo hợp lưu khi xu hướng) và kế hoạch backtest định trước T0–T8. Chưa đổi quy tắc, chưa chạy backtest.
+
+## 2026-12-09 — Backtest bộ "Active Trading" T0–T8, vốn $100 (không đổi bot live)
+- Mới, mặc định tắt (gọi trong `unified`): `playbook/environment.py` (trạng thái ADX D1 → hệ số rủi ro / chặn, ghi meta
+  `env`), `break_quality.py` (Q1–Q4 cho cú phá mẫu hình), `false_break.py` (đánh ngược phá giả biên hộp, nhóm `fade`),
+  `fib_pullback.py` (hồi Fibo hợp lưu 2 khung), `breakout_entry.py` (vào khi vượt đỉnh sau nhịp hồi), `ichimoku.py`
+  (lọc chiều `trend_filter.method: ichimoku`, phương pháp riêng `ichimoku`, trigger nhóm riêng `ichimoku`),
+  `camarilla.py` (phá H4/L4, fade H3/L3, `pivot_sentiment`), `harmonic.py`, `vol_exit.py`; `reversal_zone` thêm
+  `sl_mode: half`, `tp_mode: height`. Test: tests/test_active_trading.py.
+- Công cụ nghiên cứu (không ghi journal): research/at_backtest.py, research/experiments.py, research/at_report.py →
+  run/at/*.json. Báo cáo đầy đủ: docs/reports/active-trading-backtest.md.
+- 2016-01 → 2026-11 ($100 cent, hold_tf), gốc: swing +373,4R DD 25,3R $193.727; scalp +209,9R DD 26,9R $28.509.
+  Không đạt (làm kém đi hoặc không có lợi thế): rủi ro/chặn theo môi trường, Q1–Q4, vào khi vượt đỉnh sau hồi, Ichimoku
+  làm bộ lọc chiều, pivot, thoát khi biến động lắng, SL giữa mô hình, fade phá giả, Camarilla H3/L3, Harmonic.
+  Bot scalp đã lọc ADX D1 ≥ 20 nên mọi quy tắc "khi đi ngang" không tác dụng.
+  Đạt: swing + Ichimoku H4 nhóm riêng +429,9R (năm lỗ 4 → 2, DD 30,1R), từ 2025 $280.190 → $512.320; scalp + hồi Fibo
+  H1→M15 +226,4R (DD như gốc, chỉ 31 lệnh Fibo), từ 2025 $5.997 → $10.165. Gần đạt: Camarilla phá H4/L4 cho scalp
+  +268,9R nhưng DD ×1,51. Chưa bật live: chờ người dùng quyết định; live chưa có thoát Ichimoku khi cắt ngược.
+- Sửa trước khi backtest (lỗi thấy khi chạy thử): Camarilla "một lệnh mỗi ngày" dùng sai mã ngày; Harmonic đảo chiều mô
+  hình; phá giả hai nến lấy hộp đã gồm nến phá.
+
+## 2026-12-09 — Đưa kết quả Active Trading từ 2025 lên giao diện + sửa lớp vẽ chart
+- `research/at_backtest.py --journal`: ghi mỗi cấu hình thành một lần backtest trong journal/backtest.db (tên "AT · …",
+  method = bot gốc để giao diện vẽ vùng S/R / trendline, params.experiment = tên thí nghiệm), kèm chart SVG từng lệnh.
+  Phần ghi journal của `runner.run_method` tách thành `runner.save_run` (dùng chung, kết quả không đổi).
+- Đã ghi 60 cấu hình 2025-01-01 → 2026-11-27 ($100 cent, hold_tf), bỏ các cấu hình trùng hệt bot gốc
+  (lệnh: run/at/journal_2025.sh). Số liệu khớp báo cáo; Phụ lục B của docs/reports/active-trading-backtest.md đủ 60 dòng.
+- Sửa config.yaml: `web.bot_overlays.setups_limit` và `web.bot_overlays.sr` bị lạc vào `web.reversal_lab` từ c721a47 (khối
+  reversal_lab chèn giữa bot_overlays) → `/api/bot-overlays` lỗi 500 với mọi nguồn. Chỉ dời 2 khoá về chỗ cũ, không đổi giá trị.
+
+## 2026-12-09 — Bot swing live: thêm Ichimoku H4 nhóm riêng (người dùng chốt)
+- **Quy tắc mới:** `one_swing_wave_tp` (bot swing) thêm trigger `ichimoku` (playbook/ichimoku.py): Tenkan cắt Kijun H4
+  thuận chiều, giá ngoài mây, Chikou xác nhận → market; SL = Kijun hoặc mép mây xa hơn lùi 0,2 ATR H4, kẹp [1, 3] ATR;
+  không TP, không gồng; thoát khi Tenkan cắt ngược Kijun hoặc chạm SL. Nhóm `ichimoku` suất riêng, tối đa 1 lệnh
+  (`separate_groups`, `group_limits`), không qua bộ lọc lệnh chính, không học kinh nghiệm. Rủi ro = rủi ro của bot (đặt tay
+  trên giao diện). Lý do: đạt tiêu chí định trước trong backtest Active Trading (docs/reports/active-trading-backtest.md).
+- Live: giờ thoát (lần cắt ngược đầu tiên) chỉ biết sau giờ vào → `OneEngine.deferred_exits` tính lại mỗi chu kỳ trên nến
+  đã đóng (`ichimoku.exit_times`), `OneBot._manage` đóng lệnh khi tới giờ đó, lý do thoát `signal_exit`. Đã kiểm tra trên
+  dữ liệu cache: lệnh + giờ thoát live trùng backtest, không nhìn trước.
+- Backtest lại bot swing ($100 cent, hold_tf): 2025-01 → 2026-11: 217 lệnh +250,6R $100 → $512.320 (trước: 182 lệnh +222,4R
+  $280.190); 2016-01 → 2026-11: 766 lệnh +429,9R DD 30,1R, năm lỗ 2 (trước: 523 lệnh +373,4R DD 25,3R, năm lỗ 4).
+  Lưu ý: ở rủi ro 10%/lệnh, 10 năm có đáy $2 (DD 99%); 2–3%/lệnh: DD 48–66% (xem báo cáo mục rủi ro).
+
+## 2026-12-09 — Giao diện: lớp Ichimoku + mô tả lệnh Ichimoku có số liệu (không đổi quy tắc)
+- Lý do vào lệnh Ichimoku ghi số liệu (`ichimoku._describe`): Tenkan/Kijun lúc cắt, giá so với mép mây, Chikou so với 26 nến
+  trước, SL neo Kijun hay mép mây + khoảng cách theo ATR (ghi "kẹp" nếu bị kẹp [1, 3] ATR), cách thoát. Meta thêm
+  `periods`, `tenkan`, `kijun`, `cloud_top`, `cloud_bottom`, `chikou`, `atr`, `sl_anchor`. Khoá lệnh, SL, kết quả không đổi.
+- Chart lệnh (playbook/chart_svg.py): lệnh Ichimoku vẽ Tenkan, Kijun, mây khung lệnh; lý do dài → mỗi lý do một dòng.
+- Chart chính: lớp "Ichimoku" (`/api/bot-overlays` trả `ichimoku` khi phương pháp có trigger `ichimoku`,
+  `web.bot_overlays.ichimoku_bars`): Tenkan, Kijun, mây Senkou A/B (gồm 26 nến vẽ tới trước), Chikou của khung H4 bot dùng,
+  mỗi nến chart lấy giá trị đã biết lúc nến đó đóng. Nguồn không dùng Ichimoku (bot trong ngày, backtest khác) → vẽ
+  Ichimoku của bot swing (`web.bot_overlays.ichimoku_from`), `own: false`.

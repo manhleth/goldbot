@@ -264,6 +264,12 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   chốt 1/2 ở 1R), bảng mô hình kinh điển (SL ở cực trị mô hình), retest, Quasimodo; không có quy tắc vẽ trendline định lượng.
 - `docs/knowledge/dow-trendline-elliott.md`: Dow, trendline chuẩn, Elliott → quy tắc định lượng + cái nào đã thử/kém.
   Elliott không đưa vào logic vào lệnh (Trade Lab đếm sóng tự động trên XAU: lỗ mọi biến thể).
+- `docs/knowledge/active-trading.md`: bộ PDF "Active Trading" cấp 2–4 (Maxpro.vn, dịch BabyPips) — tóm tắt từng lớp, chỗ sai
+  trong tài liệu (Camarilla, Gartley…), đối chiếu bot, phương pháp đề xuất ONE-MT (đổi cách đánh theo môi trường ADX D1,
+  fade phá giả D1/H4 khi đi ngang, hồi Fibo hợp lưu khi xu hướng) + kế hoạch backtest định trước T0–T8.
+- `docs/reports/active-trading-backtest.md`: kết quả T0–T8 ($100, 2016→2026 và từ 2025), chạy bằng `research/at_backtest.py`
+  (cấu hình trong `research/experiments.py`, bảng `research/at_report.py`). Chỉ Ichimoku H4 nhóm riêng (swing) và hồi Fibo
+  H1→M15 (scalp) đạt tiêu chí; chưa bật live.
 - `playbook/` + `playbook.yaml`: backtest các phương pháp sổ tay (`python main.py playbook --from … --to … [--only xau05]`),
   khung lớn gộp từ M5 theo UTC, mỗi phương pháp một run trong journal (params.title hiện trên giao diện). Chưa có live.
 
@@ -278,6 +284,10 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   sóng: suất riêng (`separate_groups`, `group_limits`; live đếm nhóm qua meta của live_legs), TP cố định (meta `keep_tp`
   → `OneBot._take_profit`), đóng khi hết `max_hold_days` (leg `exit_at`), SL sau vùng vừa phá (`sl_mode: broken`).
   `signal_days` riêng của bot swing = 480 (vùng W1 52 tuần).
+- Bot swing (từ 2026-12-09) thêm nhóm riêng `ichimoku` (Tenkan cắt Kijun H4 thuận mây + Chikou, `playbook/ichimoku.py`,
+  1 suất riêng, không TP/không gồng): thoát khi Tenkan cắt ngược Kijun — giờ đó chỉ biết sau khi vào nên live tính lại mỗi
+  chu kỳ (`OneEngine.deferred_exits` → `OneBot._manage`, lý do thoát `signal_exit`). Giao diện: lớp "Ichimoku" trên chart chính
+  (`bot_overlays.ichimoku_lines`), chart lệnh vẽ Tenkan/Kijun/mây (`chart_svg`), lý do lệnh có số liệu.
 - Live phải loại nến khung lớn chưa đóng (`build_market(..., now)`), quét mẫu hình tăng dần (`scan_since`).
 - Tín hiệu bị lỡ không tự đuổi (`stale_signal`); vào trễ chỉ qua nút bấm trên thẻ bot, bot tự kiểm tra lại hiệu lực
   (`playbook/late_entry.py`, `bot_common.late_entry`, file yêu cầu `run/bot_<tên>.late.json`).

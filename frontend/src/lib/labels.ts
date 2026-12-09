@@ -68,6 +68,7 @@ export const KIND_LABEL: Record<string, string> = {
   tl_bounce: "Bật trendline",
   double_top: "Hai đỉnh", double_bottom: "Hai đáy", head_shoulders: "Vai-đầu-vai", inv_head_shoulders: "Vai-đầu-vai ngược",
   wedge_break: "Phá nêm", squeeze_break: "Phá vùng sau nén", tl_wave: "Phá trendline sóng", range_break: "Phá vùng đi ngang",
+  ichimoku: "Ichimoku (Tenkan cắt Kijun)",
 };
 
 /** "flag@H4" hoặc khoá "one_swing:flag@H4:2026…:BUY" → "Cờ · H4". */
@@ -94,6 +95,7 @@ export const label = (map: Record<string, string>, key: string | null | undefine
 export const EXIT_LABEL: Record<string, string> = {
   sl: "Chạm SL", trail: "SL dời (chốt theo đỉnh/đáy)", tp: "Chạm TP", tp1: "Chạm TP1", time: "Đóng theo giờ",
   end_of_data: "Hết dữ liệu backtest", invalidation: "Phá mốc vô hiệu", manual: "Đóng tay",
+  signal_exit: "Tín hiệu thoát (vd Tenkan cắt ngược Kijun)",
 };
 export const exitLabel = (reason: string | null | undefined) => label(EXIT_LABEL, reason?.split(":").pop());
 

@@ -192,7 +192,14 @@ export interface BotSetup {
   id: number; time: number; direction: Dir; key: string; tf: string | null; accepted: boolean; reject: string | null;
   breakout: number; edges: [number, number, number, number][];
 }
-export interface BotOverlays { method: string; sr: BotZone[]; trendlines: BotTrendline[]; setups: BotSetup[]; error?: string }
+/** Đường Ichimoku khung của bot: [Unix giây giờ ĐÓNG nến, giá]; mây gồm phần vẽ tới trước 26 nến. */
+export interface BotIchimoku {  // own = nguồn đang chọn có vào lệnh theo Ichimoku
+  tf: string; own: boolean; tenkan: [number, number][]; kijun: [number, number][]; span_a: [number, number][];
+  span_b: [number, number][]; chikou: [number, number][];
+}
+export interface BotOverlays {
+  method: string; sr: BotZone[]; trendlines: BotTrendline[]; setups: BotSetup[]; ichimoku?: BotIchimoku | null; error?: string;
+}
 
 /** Điều chỉnh xu hướng bằng tay (execution/manual_bias.py). */
 export interface BiasItem {

@@ -231,6 +231,7 @@ class OneBot:
     def _manage(self, data, bars, now: pd.Timestamp) -> None:
         positions = self._broker.positions()
         bid, ask = self._broker.quote()
+        deferred = self._engine.deferred_exits(data) if self._store.open_legs() else {}
         for leg in self._store.open_legs():
             pos = positions.get(leg["ticket"])
             if pos is None:
@@ -239,6 +240,12 @@ class OneBot:
             if leg.get("exit_at") and now >= pd.Timestamp(leg["exit_at"]):
                 self._broker.close_position(pos)
                 log.info("[%s] %s: hết thời gian giữ lệnh → đóng", self.name, leg["setup_key"])
+                continue
+            signal_exit = deferred.get(leg["setup_key"])
+            if signal_exit is not None and now >= signal_exit:  # vd Ichimoku: Tenkan cắt ngược Kijun
+                self._broker.close_position(pos, comment="signal_exit")
+                self._store.update_leg(leg["ticket"], exit_at=signal_exit.isoformat(), exit_reason="signal_exit")
+                log.info("[%s] %s: tín hiệu thoát lúc %s → đóng", self.name, leg["setup_key"], signal_exit)
                 continue
             if not leg.get("trail"):
                 continue
@@ -484,7 +491,8 @@ class OneBot:
 
     def _chart(self, leg: dict, data, exit_time: pd.Timestamp, exit_price: float, r: float) -> str | None:
         meta = json.loads(leg["meta"]) if isinstance(leg.get("meta"), str) else (leg.get("meta") or {})
-        if not meta.get("tf") or meta["tf"] not in data.frames:
+        tf = chart_svg.frame_tf(meta)
+        if tf not in data.frames:
             return None
         reasons = json.loads(leg["reasons"]) if isinstance(leg.get("reasons"), str) else leg.get("reasons") or []
         view = chart_svg.TradeView(int(leg["direction"]), pd.Timestamp(leg["opened_at"]), leg["entry"],
@@ -492,5 +500,5 @@ class OneBot:
                                    f"BOT {self.name.upper()} · {leg['setup']}", tuple(reasons), meta)
         self._charts.mkdir(parents=True, exist_ok=True)
         path = self._charts / f"{leg['setup_key'].replace(':', '_').replace('@', '-')}.svg"
-        path.write_text(chart_svg.render(data.frames[meta["tf"]], view), encoding="utf-8")
+        path.write_text(chart_svg.render(data.frames[tf], view), encoding="utf-8")
         return str(path)

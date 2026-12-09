@@ -606,11 +606,19 @@ methods:
   # ---- Bot swing + lệnh sóng D1 SUẤT RIÊNG (không chiếm 3 suất của lệnh chính), so sánh cách thoát ----
   one_swing_wave_tp:
     <<: *swing
-    title: "SWING + sóng D1 suất riêng · TP vùng kế tiếp"
-    triggers: [patterns, tl_bounce, reversal]
-    group_limits: { reversal: 1 }
-    separate_groups: [reversal]
+    title: "SWING + sóng D1 suất riêng · TP vùng kế tiếp + Ichimoku H4"
+    triggers: [patterns, tl_bounce, reversal, ichimoku]   # + Ichimoku H4 nhóm riêng (người dùng chốt 2026-12-09)
+    group_limits: { reversal: 1, ichimoku: 1 }
+    separate_groups: [reversal, ichimoku]
     reversal: *wave   # nén + đi ngang sát S/R (không mô hình giá)
+    ichimoku:         # playbook/ichimoku.py — docs/reports/active-trading-backtest.md (T6, ONE-MT swing)
+      tf: H4
+      periods: [9, 26, 52]   # Tenkan, Kijun, Senkou B
+      sl_buffer_atr: 0.2     # SL = Kijun hoặc mép mây xa hơn, lùi 0.2 × ATR
+      min_sl_atr: 1.0        # kẹp khoảng SL trong [1, 3] × ATR H4
+      max_sl_atr: 3.0
+      trail: false           # không gồng: thoát khi Tenkan cắt ngược Kijun hoặc chạm SL, không TP
+      atr: 14
 
   one_swing_wave_trail:
     <<: *swing

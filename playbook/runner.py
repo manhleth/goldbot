@@ -21,6 +21,7 @@ from playbook import indicators as ind
 from playbook.bias import apply_bias, load_bias
 from playbook.common import MarketData
 from playbook.learning import gate, paper_trade
+from playbook.ichimoku import ichimoku
 from playbook.methods_box import xau05, xau06, xau08, xau09
 from playbook.methods_range import channel_edge, range_sweep
 from playbook.methods_rsi import rsi_inertia
@@ -41,7 +42,7 @@ METHODS: dict[str, Callable[[MarketData, dict], Signals]] = {
     "xau01": xau01, "xau02": xau02, "xau03": xau03, "xau04": xau04, "xau05": xau05, "xau06": xau06,
     "xau08": xau08, "xau09": xau09, "xau10": xau10, "xau11": xau11, "xau12": xau12, "xau13": xau13,
     "tl_bounce": tl_bounce, "tl_retest": tl_retest, "patterns": patterns, "unified": unified,
-    "channel_edge": channel_edge, "range_sweep": range_sweep, "rsi_inertia": rsi_inertia,
+    "channel_edge": channel_edge, "range_sweep": range_sweep, "rsi_inertia": rsi_inertia, "ichimoku": ichimoku,
 }
 HIGHER = ("M15", "M30", "H1", "H2", "H4", "D1")
 
@@ -170,13 +171,14 @@ def trade_row(run_id: str, name: str, o: Outcome, spec: SymbolSpec) -> dict:
 def save_chart(outcome: Outcome, data: MarketData, folder: Path, title: str) -> str | None:
     """Chart lý do vào lệnh (SVG) cho lệnh có hình học mẫu hình; trả đường dẫn hoặc None."""
     meta = outcome.order.meta
-    if not meta.get("tf") or meta["tf"] not in data.frames:
+    tf = chart_svg.frame_tf(meta)
+    if tf not in data.frames:
         return None
     view = chart_svg.TradeView(int(outcome.order.direction), outcome.entry_time, outcome.entry, outcome.sl, outcome.end,
                                outcome.legs[0].exit_price, outcome.r_multiple(), title, outcome.order.reasons, meta)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (outcome.order.key.replace(":", "_").replace("@", "-") + ".svg")
-    path.write_text(chart_svg.render(data.frames[meta["tf"]], view), encoding="utf-8")
+    path.write_text(chart_svg.render(data.frames[tf], view), encoding="utf-8")
     return str(path)
 
 
@@ -228,19 +230,30 @@ def run_method(name: str, pb: dict, cfg: dict, data: MarketData, bars: Bars, spe
         for cls, (n, e) in experience.summary().items():
             print(f"    kinh nghiệm {cls:24s} {n:4d} lệnh nháp, trung bình {e:+.3f}R", flush=True)
     outcomes = simulate(orders, sim, Limits.from_params(p), spec, cfg["sessions"]) + rejected
-    run_cfg = {**cfg, "backtest": {**cfg["backtest"], "initial_equity": p["initial_equity"]}, "playbook": p}
     title = p["title"] + ("" if data.base == "M5" else f" [nền {data.base}]") + (f" · {v['title']}" if v else "") +         (f" · hướng channel {bias['mode']} {bias['valid_days']}d" if bias else "")
-    run_id = journal.create_run("backtest", {**run_cfg, "variant": v}, {
+    run_id, trades = save_run(journal, cfg, p, v, data, spec, outcomes, {
         "start": str(start), "end": str(end), "method": name, "title": title, "base": data.base, "variant": variant})
+    return summary_row(name, {**p, "title": title}, run_id, trades, len(outcomes), start, end)
+
+
+def save_run(journal: Journal, cfg: dict, p: dict, variant_cfg: dict | None, data: MarketData, spec: SymbolSpec,
+             outcomes: list[Outcome], params: dict) -> tuple[str, list[dict]]:
+    """Ghi một lần backtest vào journal: run (config + `params`), lệnh kèm chart SVG, tín hiệu, equity → (run_id, lệnh).
+
+    `params` gồm start, end, title và method — tên phương pháp trong playbook.yaml (giao diện dùng để vẽ vùng S/R,
+    trendline của lần chạy)."""
+    run_cfg = {**cfg, "backtest": {**cfg["backtest"], "initial_equity": p["initial_equity"]}, "playbook": p}
+    run_id = journal.create_run("backtest", {**run_cfg, "variant": variant_cfg}, params)
+    name = params["method"]
     filled = [o for o in outcomes if o.status == "filled"]
     trades = [trade_row(run_id, name, o, spec) for o in filled]
     chart_dir = Path(cfg["journal"]["backtest_db"]).parent / "charts" / run_id
     for row, outcome in zip(trades, filled):
-        row["chart"] = save_chart(outcome, data, chart_dir, title)
+        row["chart"] = save_chart(outcome, data, chart_dir, params["title"])
     journal.insert("trades", trades)
     journal.insert("signals", [signal_row(run_id, name, o) for o in outcomes])
     journal.insert("equity", _equity_rows(run_id, trades, p["initial_equity"]))
-    return summary_row(name, {**p, "title": title}, run_id, trades, len(outcomes), start, end)
+    return run_id, trades
 
 
 def summary_row(name: str, p: dict, run_id: str, trades: list[dict], n_orders: int,

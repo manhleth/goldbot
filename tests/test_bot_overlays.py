@@ -4,7 +4,7 @@ import json
 import pandas as pd
 
 from journal.db import Journal
-from web.services.bot_overlays import key_trendlines, setups
+from web.services.bot_overlays import ichimoku_lines, key_trendlines, setups
 from tests.test_tl_scales import P, Data, _frame
 
 
@@ -33,3 +33,13 @@ def test_setups_return_pattern_edges_of_run_since(tmp_path):
         out = setups(j, "r1", pd.Timestamp("2026-11-01", tz="UTC"), 10)
     assert len(out) == 1 and out[0]["accepted"] and out[0]["tf"] == "H4"
     assert out[0]["edges"][0][1] == 3500.0 and out[0]["breakout"] == int(pd.Timestamp("2026-11-04 04:00Z").timestamp())
+
+
+def test_ichimoku_lines_use_own_trigger_or_swing_config():
+    data = Data(_frame())
+    ichi = {"tf": "H4", "periods": [9, 26, 52]}
+    own = ichimoku_lines(data, {"triggers": ["patterns", "ichimoku"], "ichimoku": ichi}, {}, 50)
+    assert own["own"] and own["tf"] == "H4" and len(own["tenkan"]) == 50
+    other = ichimoku_lines(data, {"triggers": ["patterns"]}, {"ichimoku": ichi}, 50)  # bot day: vẽ Ichimoku bot swing
+    assert not other["own"] and other["kijun"] == own["kijun"]
+    assert ichimoku_lines(data, {"triggers": ["patterns"]}, {}, 50) is None

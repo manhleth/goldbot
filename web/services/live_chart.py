@@ -16,7 +16,7 @@ PATTERN_PAD_BARS = 20  # nến trước điểm đầu mẫu hình
 
 def chart_tf(meta: dict, leg: dict) -> str:
     """Khung vẽ = khung mẫu hình; khung nhỏ hơn nến gốc lấy được (M15) thì vẽ bằng M15."""
-    tf = meta.get("tf") or leg.get("trail") or "H1"
+    tf = chart_svg.frame_tf(meta) or leg.get("trail") or "H1"
     return tf if tf in TF_MINUTES and TF_MINUTES[tf] >= TF_MINUTES[BASE_TF] else BASE_TF
 
 
@@ -26,7 +26,7 @@ def render_leg_now(leg: dict, broker: dict | None, cfg: dict, gateway: MT5Gatewa
     tf = chart_tf(meta, leg)
     opened = pd.Timestamp(leg["opened_at"])
     starts = [pd.Timestamp(e[0]) for e in meta.get("edges", [])] + [opened]
-    base = base_frame(cfg, gateway, min(starts) - tf_delta(tf) * PATTERN_PAD_BARS, now)
+    base = base_frame(cfg, gateway, min(starts) - tf_delta(tf) * max(PATTERN_PAD_BARS, 2 * chart_svg.MIN_BEFORE), now)
     if base is None or base.empty:
         return None
     frame = base if tf == BASE_TF else resample(base, tf)  # nến cuối = nến đang chạy

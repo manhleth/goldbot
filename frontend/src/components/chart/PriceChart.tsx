@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createChart, CrosshairMode, LineStyle,
-  type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
+  type IChartApi, type IPriceLine, type ISeriesApi, type ITimeScaleApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { useAnalysis, useBotOverlays, useCandles, useNews, usePositions, useTrades } from "../../api/hooks";
-import type { Analysis, BotOverlays, Candle, ZoneOverlay } from "../../api/types";
+import type { Analysis, BotIchimoku, BotOverlays, Candle, ZoneOverlay } from "../../api/types";
 import type { Shape } from "../../lib/drawing";
 import { isoSeconds, TZ_OFFSET } from "../../lib/format";
 import { SETUP_ABBR } from "../../lib/labels";
@@ -25,6 +25,14 @@ const ROLE = {
 const LINE_COLOR = { support: "#2f80ed", resistance: "#ef5350" };
 const SETUP_COLOR: Record<string, string> = { BUY: "#5b9cf0", SELL: "#e68a3a", NEUTRAL: "#787b86" };
 
+/** [đường, màu, độ dày] Ichimoku của bot. */
+const ICHIMOKU_LINES: [Exclude<keyof BotIchimoku, "tf" | "own">, string, 1 | 2][] = [
+  ["span_a", "#26a69a", 1], ["span_b", "#ef5350", 1], ["chikou", "#8d8d8d", 1], ["kijun", "#ba68c8", 2], ["tenkan", "#26c6da", 2],
+];
+const CLOUD = { up: "rgba(38,166,154,.16)", down: "rgba(239,83,80,.16)" };
+interface CloudPoint { t: UTCTimestamp; a: number; b: number }
+const MAX_FUTURE_BARS = 3000;  // giới hạn số nến tương lai khi kéo mây tới trước trên khung nhỏ
+
 type Bar = Candle & { time: UTCTimestamp };
 interface DrawZone { low: number; high: number; start: number; fill: string; line: string; label: string }
 
@@ -39,6 +47,48 @@ function snapToBar(bars: Bar[], t: number): UTCTimestamp | null {
     if (bars[mid].time <= t) lo = mid; else hi = mid - 1;
   }
   return bars[lo].time;
+}
+
+/** Đường khung bot (mốc = giờ đóng nến khung `tfStep`) trên lưới nến chart (bước `step`): mỗi nến lấy giá trị đã biết
+ *  lúc nến đó đóng; thêm nến tương lai cùng bước tới hết phần mây vẽ tới trước. */
+function onGrid(points: [number, number][], times: number[], step: number, tfStep: number) {
+  const out: { time: UTCTimestamp; value: number }[] = [];
+  if (!points.length || !times.length) return out;
+  const end = points[points.length - 1][0];
+  const grid = [...times];
+  for (let t = times[times.length - 1] + step, k = 0; t + step <= end && k < MAX_FUTURE_BARS; t += step, k++) grid.push(t);
+  let j = -1;
+  for (const t of grid) {
+    if (t >= end + tfStep) break;
+    while (j + 1 < points.length && points[j + 1][0] <= t + step) j++;
+    if (j >= 0) out.push({ time: shift(t), value: points[j][1] });
+  }
+  return out;
+}
+
+/** Mây Ichimoku: tứ giác giữa Senkou A và B từng nến (xanh khi A ≥ B), chỉ phần đang nhìn thấy. */
+function cloudSvg(cloud: CloudPoint[], scale: ITimeScaleApi<Time>, series: ISeriesApi<"Candlestick">, width: number,
+  height: number): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  Object.assign(svg.style, { position: "absolute", left: "0", top: "0", pointerEvents: "none" });
+  let prev: { x: number; ya: number; yb: number; up: boolean } | null = null;
+  for (const c of cloud) {
+    const x = scale.timeToCoordinate(c.t);
+    const ya = series.priceToCoordinate(c.a);
+    const yb = series.priceToCoordinate(c.b);
+    const cur = x === null || ya === null || yb === null ? null : { x, ya, yb, up: c.a >= c.b };
+    if (prev && cur && cur.x >= 0 && prev.x <= width) {
+      const poly = document.createElementNS(ns, "polygon");
+      poly.setAttribute("points", `${prev.x},${prev.ya} ${cur.x},${cur.ya} ${cur.x},${cur.yb} ${prev.x},${prev.yb}`);
+      poly.setAttribute("fill", prev.up ? CLOUD.up : CLOUD.down);
+      svg.appendChild(poly);
+    }
+    prev = cur;
+  }
+  return svg;
 }
 
 /** Chỉ giữ các vùng gần giá nhất mỗi phía để biểu đồ không bị rối. */
@@ -120,16 +170,18 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   const news = useNews();
   const positions = usePositions();
   const since = history.bars[0]?.time ?? null;
-  const bot = useBotOverlays(source, since, overlays.sr || overlays.trendlines || overlays.setups);
+  const bot = useBotOverlays(source, since, overlays.sr || overlays.trendlines || overlays.setups || overlays.ichimoku);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const emaRef = useRef<Record<string, ISeriesApi<"Line">>>({});
+  const ichiRef = useRef<Record<string, ISeriesApi<"Line">>>({});
   const linesRef = useRef<IPriceLine[]>([]);
   const barsRef = useRef<Bar[]>([]);
   const zonesRef = useRef<DrawZone[]>([]);
+  const cloudRef = useRef<CloudPoint[]>([]);
   const lastTfRef = useRef<string | null>(null);
   const firstRef = useRef<number | null>(null);
   const LOAD_EDGE_BARS = 20;  // còn ≤ N nến bên trái khung nhìn thì nạp thêm nến cũ
@@ -146,6 +198,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     const scale = chart.timeScale();
     const width = scale.width();
     const first = bars[0].time;
+    if (cloudRef.current.length > 1) layer.appendChild(cloudSvg(cloudRef.current, scale, series, width, layer.clientHeight));
     for (const z of zonesRef.current) {
       const top = series.priceToCoordinate(z.high);
       const bottom = series.priceToCoordinate(z.low);
@@ -205,6 +258,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
       chartRef.current = null;
       candleRef.current = null;
       emaRef.current = {};
+      ichiRef.current = {};
       linesRef.current = [];
     };
   }, [drawZones]);
@@ -242,6 +296,29 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   useEffect(() => {
     Object.values(emaRef.current).forEach((s) => s.applyOptions({ visible: overlays.ema }));
   }, [overlays.ema, history.bars]);
+
+  // Ichimoku khung của bot (khi phương pháp của nguồn đang chọn có trigger ichimoku).
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !tf) return;
+    const ichi = overlays.ichimoku ? bot.data?.ichimoku : null;
+    const times = history.bars.map((b) => b.time);
+    const range = chart.timeScale().getVisibleLogicalRange();  // mây vẽ tới trước thêm nến tương lai: giữ khung nhìn
+    const points: Record<string, { time: UTCTimestamp; value: number }[]> = {};
+    for (const [key, color, width] of ICHIMOKU_LINES) {
+      if (!ichiRef.current[key]) {
+        ichiRef.current[key] = chart.addLineSeries({
+          color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        });
+      }
+      points[key] = ichi ? onGrid(ichi[key], times, TF_SECONDS[tf] ?? 3600, TF_SECONDS[ichi.tf] ?? 14400) : [];
+      ichiRef.current[key].setData(points[key]);
+    }
+    if (range) chart.timeScale().setVisibleLogicalRange(range);
+    const spanB = new Map(points.span_b.map((p) => [p.time, p.value]));
+    cloudRef.current = points.span_a.filter((p) => spanB.has(p.time)).map((p) => ({ t: p.time, a: p.value, b: spanB.get(p.time)! }));
+    requestAnimationFrame(drawZones);
+  }, [bot.data, history.bars, tf, overlays.ichimoku, drawZones]);
 
   // Marker: lệnh, tin, swing.
   useEffect(() => {

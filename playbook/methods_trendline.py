@@ -29,6 +29,7 @@ class Projected:
     """Trendline khung lớn chiếu lên từng nến khung xác nhận (đã đóng tại giờ đóng nến đó)."""
     df: pd.DataFrame
     line: TrendlineSeries
+    line_times: pd.Series           # giờ mở nến khung trendline (để lưu tọa độ đường vẽ chart)
     position: np.ndarray            # vị trí (theo nến khung trendline, có phần lẻ) tại giờ đóng nến xác nhận
     value: dict[Direction, np.ndarray]
     channel: dict[Direction, np.ndarray]
@@ -69,7 +70,19 @@ def _project(data: MarketData, p: dict) -> Projected:
         merged = pd.merge_asof(df[["close_time"]], pd.DataFrame({"close_time": top["close_time"], "trend": t}),
                                on="close_time", direction="backward")
         trend = merged["trend"].fillna(0).to_numpy()
-    return Projected(df, line, jj + frac, value, channel, line_id, ind.atr(df, p["atr"]).to_numpy(float), trend)
+    return Projected(df, line, big["time"], jj + frac, value, channel, line_id, ind.atr(df, p["atr"]).to_numpy(float),
+                     trend)
+
+
+def _draw(pr: Projected, k: int, d: Direction, tf: str) -> dict:
+    """Tọa độ trendline đang hiệu lực tại nến k (hai điểm chạm đầu/cuối) để vẽ chart; khóa `draw_tf` (không phải
+    `tf`) để không đổi các bộ lọc theo khung mẫu hình."""
+    ok = pr.line is not None and pr.line.history and np.isfinite(pr.position[k])
+    line = pr.line.history[d][int(pr.position[k])] if ok else None
+    if line is None:
+        return {}
+    t = pr.line_times
+    return {"draw_tf": tf, "edges": [[str(t.iat[line.i1]), float(line.p1), str(t.iat[line.i2]), float(line.p2)]]}
 
 
 def _order(name: str, pr: Projected, k: int, d: Direction, line_value: float, p: dict, why: str) -> Order | None:
@@ -82,7 +95,8 @@ def _order(name: str, pr: Projected, k: int, d: Direction, line_value: float, p:
         return None
     t = df["close_time"].iat[k]
     return Order(f"{name}:{t:%Y%m%d%H%M}:{d.name}", t, d, MARKET, sl_dist=float(dist), tp_dist=p["tp_r"] * float(dist),
-                 reasons=(why, f"trendline {p['line_tf']} {line_value:.2f}", f"xác nhận {p['tf']}"))
+                 reasons=(why, f"trendline {p['line_tf']} {line_value:.2f}", f"xác nhận {p['tf']}"),
+                 meta=_draw(pr, k, d, p["line_tf"]))
 
 
 def _trend_ok(pr: Projected, k: int, d: Direction) -> bool:
