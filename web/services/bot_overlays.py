@@ -1,6 +1,10 @@
 """Lớp vẽ của bot trên chart chính — đúng code bot dùng: vùng S/R cứng (playbook/sr_zones.py), trendline đa tỉ lệ
 đang hiệu lực / vừa bị phá còn trong cửa sổ retest (playbook/tl_scales.py), cạnh mẫu hình của các tín hiệu đã quét,
-Ichimoku khung của bot (khi phương pháp có trigger `ichimoku`, playbook/ichimoku.py). Thời gian trả về là Unix giây UTC."""
+Ichimoku khung của bot (khi phương pháp có trigger `ichimoku`, playbook/ichimoku.py). Thời gian trả về là Unix giây UTC.
+
+Theo khung chart (`web.bot_overlays.follow_chart_tf`): vùng S/R + trendline tính lại trên đúng khung chart đang xem (cùng
+quy tắc của bot, tham số vùng theo khung ở `sr.timeframes` + `chart_sr`) thay vì gộp các khung bot dùng. Giá tích lũy
+trong kênh ngắn hạn (`channels`) → vẽ kênh, bỏ vùng S/R nằm trong khoảng giá của kênh."""
 from __future__ import annotations
 
 import json
@@ -15,6 +19,7 @@ from data.history import load_spec, spec_path
 from playbook import indicators as ind
 from playbook.common import MarketData
 from playbook.ichimoku import overlay as ichimoku_overlay
+from playbook.patterns import Edge, pending, scan_all
 from playbook.runner import build_market, load_playbook
 from playbook.sr_zones import current_zones, weekly, zone_frame
 from playbook.trendlines import Line, LineRules, build
@@ -37,16 +42,19 @@ def bar_time(df: pd.DataFrame, tf: str, until: int) -> int:
 def _zone_source(data: MarketData, sr: dict, tf: str) -> pd.DataFrame:
     """Nến dựng vùng của khung `tf`: theo `sr.frames` (D1_long = lịch sử D1 dài nối nến D1 gần nhất), mặc định như bot."""
     if (sr.get("frames") or {}).get(tf) != "D1_long" or "D1_long" not in data.frames:
-        return zone_frame(data, tf)
-    daily = pd.concat([data.frames["D1_long"], data.frame("D1")]).drop_duplicates("time", keep="last")
-    daily = daily.sort_values("time").reset_index(drop=True)
+        return data.frames[tf] if tf in data.frames else zone_frame(data, tf)
+    recent = data.frame("D1")  # D1_long theo giờ broker (22:00 UTC), D1 gộp theo UTC (00:00) → nối, không trộn giờ
+    long = data.frames["D1_long"]
+    daily = pd.concat([long[long["time"] < recent["time"].iat[0]], recent]).reset_index(drop=True)
     return weekly(daily) if tf == "W1" else daily
 
 
-def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int) -> list[dict]:
+def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int,
+              exclude: list[tuple[float, float]] = ()) -> list[dict]:
     """Vùng S/R quan trọng kiểu "đỉnh/đáy trong quá khứ": `each_side` vùng kháng cự gần nhất phía trên, hỗ trợ gần
     nhất phía dưới (và vùng giá đang nằm trong). Vùng chồng nhau giữa các khung → giữ khung lớn / nhiều chạm hơn.
-    Mỗi vùng kèm các lần chạm (đỉnh/đáy swing tạo nên vùng) để đánh dấu Đỉnh 1, 2… / Đáy 1, 2…"""
+    Mỗi vùng kèm các lần chạm (đỉnh/đáy swing tạo nên vùng) để đánh dấu Đỉnh 1, 2… / Đáy 1, 2…
+    `exclude` = các khoảng giá [thấp, cao] bỏ vùng chạm vào (vd khoảng giá của kênh đang vẽ)."""
     cands = []
     for tf, tc in sr["timeframes"].items():
         df = _zone_source(data, sr, tf)
@@ -57,6 +65,7 @@ def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int) -> l
                         "kind": "high" if is_high[m] else "low"} for m in members]
             cands.append({"tf": tf, "low": float(lo), "high": float(hi), "touches": touches,
                           "start": touches[0]["t"], "extend_to": bar_time(df, tf, len(df) - 1 + extend_bars)})
+    cands = [z for z in cands if not any(z["low"] <= hi and lo <= z["high"] for lo, hi in exclude)]
     cands.sort(key=lambda z: (TF_RANK.get(z["tf"], 9), -len(z["touches"])))
     kept: list[dict] = []
     for z in cands:
@@ -70,7 +79,7 @@ def key_zones(data: MarketData, sr: dict, each_side: int, extend_bars: int) -> l
             + [{**z, "role": "inside"} for z in inside])
 
 
-def line_touches(df: pd.DataFrame, line: Line, side: int, swing: int, tol: float) -> list[dict]:
+def line_touches(df: pd.DataFrame, line: Line | Edge, side: int, swing: int, tol: float) -> list[dict]:
     """Đỉnh (đường nối đỉnh) / đáy (nối đáy) swing nằm trên đường trong dung sai, từ điểm đầu tới nay."""
     is_high, is_low = ind.fractal_swings(df, swing, swing)
     col, mask = ("low", is_low) if side > 0 else ("high", is_high)
@@ -121,6 +130,72 @@ def key_trendlines(data: MarketData, tls: dict, ov: dict) -> list[dict]:
                             "extend_to": bar_time(df, c["tf"], c["until"]),
                             "marks": line_touches(df, line, side, c["swing"], rules.touch_tol_atr * c["atr"])})
     return out
+
+
+def chart_market(data: MarketData, sr: dict, tf: str, max_bars: int) -> tuple[str, MarketData]:
+    """(khung thật dùng, thị trường chỉ gồm khung gốc + khung chart `tf`): khung nhỏ hơn khung gốc (M5 < M15) → khung
+    gốc; W1/D1 theo `sr.frames` (lịch sử D1 dài); chỉ giữ `max_bars` nến gần nhất cho nhanh ở khung nhỏ."""
+    if tf_delta(tf) < tf_delta(data.base):
+        tf = data.base
+    frame = _zone_source(data, sr, tf).tail(max_bars).reset_index(drop=True)
+    return tf, MarketData({data.base: data.frame(data.base), tf: frame}, data.timezone, data.point, data.base)
+
+
+def key_channels(df: pd.DataFrame, tf: str, pc: dict, cc: dict, retest: dict, extend_bars: int) -> list[dict]:
+    """Giá tích lũy trong kênh ngắn hạn (người dùng 2026-12-11: đi ngang biên hẹp thì vẽ kênh, vùng S/R trong đó nhiễu và
+    yếu): mẫu hình hai cạnh của bot (playbook/patterns — kênh song song, nêm, tam giác, loe; trong `window_bars` nến) trên
+    khung chart, dạng `shapes`, đang chứa giá (`pending`) hoặc vừa bị phá còn trong cửa sổ retest như trendline
+    (`scan_all`). Giữ `count` mẫu hình rõ nhất: nhiều chạm nhất, rồi còn hiệu lực tới gần nhất (vừa phá / đang chứa giá). `range` = đáy thấp nhất / đỉnh cao nhất của giá từ điểm đầu kênh tới
+    nến cuối trong kênh (bỏ vùng S/R nằm trong)."""
+    if len(df) < 2:
+        return []
+    p = {**pc, **(cc.get("patterns") or {}), "wedge": True, "channel_break": None}  # chỉ để vẽ: gọi đúng tên nêm, không bỏ cú phá
+    swing = (pc["swing"] or {}).get(tf, cc["swing"]) if isinstance(pc["swing"], dict) else pc["swing"]
+    last = len(df) - 1
+    shapes = set(cc["shapes"])
+    cands = [(x.edges, x.shape, "active", last + 1, last + extend_bars, x.atr) for x in pending(df, p, swing)
+             if len(x.edges) == 2 and x.shape in shapes]
+    atr = ind.atr(df, pc["atr"]).to_numpy(float)
+    for s in scan_all(df, p, swing, start=max(1, last - p["window_bars"])):
+        if s.shape not in shapes or s.kind.endswith("_bounce"):
+            continue
+        window = max(retest["min_bars"], int(round(retest["span_frac"] * (s.k - min(e.i1 for e in s.edges)))))
+        if s.k + window >= last:
+            cands.append((s.edges, s.shape, "broken", s.k, s.k + window, float(atr[s.k - 1])))
+    cands.sort(key=lambda c: (-(c[0][0].touches + c[0][1].touches), -c[3]))
+    out, seen = [], set()
+    for (upper, lower), shape, state, end, until, a in cands:
+        key = (upper.i1, upper.i2, lower.i1, lower.i2)
+        if key in seen:
+            continue
+        seen.add(key)
+        start = min(upper.i1, lower.i1)
+        tol = pc["zone_atr"] * a
+        t = df["time"]
+        edges = [{"side": side, "touches": e.touches, "extend_to": bar_time(df, tf, until),
+                  "points": [[unix_time(t.iat[e.i1]), float(e.p1)], [unix_time(t.iat[e.i2]), float(e.p2)]],
+                  "marks": line_touches(df, e, side, swing, tol)}
+                 for e, side in ((upper, -1), (lower, 1))]
+        inside = df.iloc[start:end]  # broken: tới trước nến phá
+        out.append({"tf": tf, "shape": shape, "state": state, "edges": edges,
+                    "range": [float(inside["low"].min()), float(inside["high"].max())]})
+        if len(out) >= cc["count"]:
+            break
+    return out
+
+
+def chart_structure(data: MarketData, sr: dict | None, tls: dict, pc: dict | None, oc: dict, tf: str) -> dict:
+    """{tf, sr, trendlines, channels} tính trên đúng khung chart `tf`; khung không có tham số vùng → không vẽ vùng; giá
+    đang / vừa tích lũy trong kênh → vẽ kênh, bỏ vùng S/R trong khoảng giá kênh (thay bằng vùng gần nhất bên ngoài)."""
+    tf, view = chart_market(data, sr or {}, tf, oc["chart_max_bars"])
+    cc = oc.get("channels")
+    channels = (key_channels(view.frame(tf), tf, pc, cc, tls["retest"], oc["extend_bars"])
+                if pc and cc and tf in cc["timeframes"] else [])
+    params = {**(sr or {}).get("timeframes", {}), **(oc.get("chart_sr") or {})}.get(tf)
+    zones = (key_zones(view, {**sr, "frames": {}, "timeframes": {tf: params}}, oc["zones_each_side"], oc["extend_bars"],
+                       [tuple(c["range"]) for c in channels]) if sr and params else [])
+    return {"tf": tf, "sr": zones, "trendlines": key_trendlines(view, {**tls, "timeframes": [tf]}, oc),
+            "channels": channels}
 
 
 def ichimoku_lines(data: MarketData, p: dict, fallback: dict, bars: int) -> dict | None:
@@ -175,34 +250,49 @@ class BotOverlays:
         self._gateway = gateway
         self._root = root
         self._lock = threading.Lock()
-        self._cache: dict[str, tuple[float, dict]] = {}
+        self._cache: dict[str, tuple[float, object]] = {}
 
-    def _market(self, now: pd.Timestamp) -> MarketData | None:
-        return market_data(self._cfg, self._gateway, self._oc["history_days"], now)
+    def _fresh(self, key: str):
+        hit = self._cache.get(key)
+        return hit[1] if hit and time.monotonic() - hit[0] < self._oc["cache_seconds"] else None
 
-    def structure(self, method: str) -> dict:
-        """{method, sr, trendlines} cho phương pháp `method` (playbook.yaml)."""
+    def _market(self) -> MarketData | None:
+        """Dựng một lần mỗi `cache_seconds`, dùng chung cho mọi phương pháp / khung chart."""
+        data = self._fresh("")
+        if data is None:
+            data = market_data(self._cfg, self._gateway, self._oc["history_days"], pd.Timestamp.now(tz="UTC"))
+            if data is not None:
+                self._cache[""] = (time.monotonic(), data)
+        return data
+
+    def structure(self, method: str, tf: str | None = None) -> dict:
+        """{method, tf, sr, trendlines, ichimoku} cho phương pháp `method` (playbook.yaml): `tf` = khung chart → vùng /
+        trendline tính trên đúng khung đó; None → gộp các khung bot dùng (`tf` trả về None)."""
+        key = f"{method}|{tf or ''}"
         with self._lock:
-            hit = self._cache.get(method)
-            if hit and time.monotonic() - hit[0] < self._oc["cache_seconds"]:
-                return hit[1]
+            hit = self._fresh(key)
+            if hit is not None:
+                return hit
             pb = load_playbook(self._root / self._cfg["bot_common"]["playbook"])
             if method not in pb["methods"]:
                 raise ValueError(f"Không có phương pháp {method} trong playbook.yaml")
             p = pb["methods"][method]
-            tls = p.get("tl_scales") or pb["methods"][self._oc["trendlines_from"]]["tl_scales"]
-            data = self._market(pd.Timestamp.now(tz="UTC"))
+            fallback = pb["methods"][self._oc["trendlines_from"]]
+            tls = p.get("tl_scales") or fallback["tl_scales"]
+            pc = p.get("patterns") or fallback.get("patterns")
+            data = self._market()
             if data is None:
-                return {"method": method, "sr": [], "trendlines": [], "ichimoku": None,
+                return {"method": method, "tf": tf, "sr": [], "trendlines": [], "channels": [], "ichimoku": None,
                         "error": "Không lấy được nến (MT5/cache)"}
             oc = self._oc
             sr = oc.get("sr") or p.get("sr")
-            payload = {"method": method,
-                       "sr": key_zones(data, sr, oc["zones_each_side"], oc["extend_bars"]) if sr else [],
-                       "trendlines": key_trendlines(data, tls, oc),
+            lines = (chart_structure(data, sr, tls, pc, oc, tf) if tf else
+                     {"tf": None, "sr": key_zones(data, sr, oc["zones_each_side"], oc["extend_bars"]) if sr else [],
+                      "trendlines": key_trendlines(data, tls, oc), "channels": []})
+            payload = {"method": method, **lines,
                        "ichimoku": ichimoku_lines(data, p, pb["methods"].get(oc.get("ichimoku_from"), {}),
                                                   oc["ichimoku_bars"])}
-            self._cache[method] = (time.monotonic(), payload)
+            self._cache[key] = (time.monotonic(), payload)
             return payload
 
 

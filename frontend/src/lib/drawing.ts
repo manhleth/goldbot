@@ -32,6 +32,8 @@ export interface Shape {
   style?: ShapeStyle;
   /** Trendline: kéo dài theo đúng độ dốc tới thời điểm này (UTC giây). */
   extendTo?: number;
+  /** Vùng / trendline hiện tại: kéo dài sang khoảng trống bên phải nến cuối, nhãn đặt ở đó (không đè lên nến). */
+  labelRight?: boolean;
   /** kind "level": loại mức (vào / SL / TP). */
   tag?: LevelTag;
   /** Khung chart lúc vẽ (bot lập phương án từ nét vẽ trên khung này). */
@@ -39,6 +41,9 @@ export interface Shape {
   /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn. */
   marks?: { t: number; p: number; text?: string; below?: boolean }[];
 }
+
+/** Nét `labelRight`: đoạn kéo dài qua nến cuối (px) trước nhãn mô tả. */
+export const LABEL_EXTEND_PX = 60;
 
 export interface ShapeStyle { color?: string; dash?: string; width?: number; opacity?: number }
 

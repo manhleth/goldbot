@@ -159,6 +159,20 @@ def _quality(rows: list[Outcome]) -> dict:
     return out
 
 
+FAMILIES = ("zone", "fib", "ema", "tl", "round", "fvg")
+
+
+def _conf(o: Outcome) -> dict | None:
+    c = o.order.meta.get("conf")
+    return c if isinstance(c, dict) else None
+
+
+def _conf_bucket(o: Outcome) -> str:
+    """Nhóm lệnh hợp lưu + số loại mức trùng (0 / 1 / 2 / 3+), '-' nếu lệnh không được chấm."""
+    c = _conf(o)
+    return "-" if c is None else f"{c['group']}:{min(c['n'], 3)}{'+' if c['n'] >= 3 else ''}"
+
+
 def _block(r: np.ndarray) -> dict:
     if not len(r):
         return {"n": 0}
@@ -211,6 +225,12 @@ def stats(filled: list[Outcome], p: dict, spec, start: pd.Timestamp, end: pd.Tim
         "env_main": {k: _block(np.array([x.r_multiple() for x in rows if group_of(x) == "main" and env_of(x) == k]))
                      for k in ("trend", "transition", "range")},
         "fan": by(lambda x: _align(x, "fan")), "dbb": by(lambda x: _align(x, "dbb")), "quality": _quality(rows),
+        "conf_n": by(_conf_bucket),
+        "conf_mtf": by(lambda x: "-" if _conf(x) is None or "mtf" not in _conf(x)
+                       else f"{_conf(x)['group']}:{'yes' if _conf(x)['mtf'] else 'no'}"),
+        "conf_family": {f: by(lambda x, f=f: "-" if _conf(x) is None
+                              else f"{_conf(x)['group']}:{'yes' if f in _conf(x)['families'] else 'no'}")
+                        for f in FAMILIES},
     }
 
 

@@ -5,7 +5,7 @@ import {
 } from "lightweight-charts";
 import { useAnalysis, useBotOverlays, useCandles, useDrawingPlans, useMarketMap, useNews, usePositions, useTrades } from "../../api/hooks";
 import type { Analysis, BotIchimoku, BotOverlays, Candle, MarketMapEntry, ZoneOverlay } from "../../api/types";
-import type { Shape } from "../../lib/drawing";
+import { LABEL_EXTEND_PX, type Shape } from "../../lib/drawing";
 import { isoSeconds, TF_SECONDS, TZ_OFFSET } from "../../lib/format";
 import { SETUP_ABBR, kindLabel } from "../../lib/labels";
 import { useUi, type Overlay } from "../../state/ui";
@@ -19,12 +19,15 @@ const FVG_EACH_SIDE = 3;
 const SETUP_EDGE_BARS = 6;  // cạnh mẫu hình kéo dài tới sau nến phá (giống ảnh lý do vào lệnh)
 const FOCUS_PAD_BARS = 12;  // bấm điểm vào: chừa thêm N nến trước điểm đầu mẫu hình / sau nến hiện tại
 const FOCUS_CARD_SHARE = 0.4;  // phần bên trái khung nhìn để trống cho thẻ lý do (mẫu hình nằm phần còn lại)
+const GUTTER_PX = LABEL_EXTEND_PX + 200;  // khoảng trống bên phải nến cuối: đoạn kéo dài + nhãn dài nhất (~190px)
+const VIEW_BARS = 160;  // số nến nhìn thấy khi mở khung
 const ROLE = {
   resistance: { color: "#ef5350", name: "Kháng cự" },
   support: { color: "#2f80ed", name: "Hỗ trợ" },
   inside: { color: "#ffb74d", name: "Giá trong vùng" },
 };
 const LINE_COLOR = { support: "#2f80ed", resistance: "#ef5350" };
+const CHANNEL = { color: "#d4e157", name: { channel: "Kênh", wedge: "Nêm", triangle: "Tam giác" } as Record<string, string> };
 const SETUP_COLOR: Record<string, string> = { BUY: "#5b9cf0", SELL: "#e68a3a", NEUTRAL: "#787b86" };
 const ENTRY_FADED: Record<string, string> = { BUY: "rgba(91,156,240,.45)", SELL: "rgba(230,138,58,.45)" };
 
@@ -40,6 +43,29 @@ type Bar = Candle & { time: UTCTimestamp };
 interface DrawZone { low: number; high: number; start: number; fill: string; line: string; label: string }
 
 const shift = (t: number) => (t + TZ_OFFSET) as UTCTimestamp;
+
+type View = { from: number; to: number };
+const pendingView = new WeakMap<IChartApi, View>();
+
+/** Đặt khung nhìn: thư viện chỉ áp ở khung hình kế tiếp, nên nhớ lại để lần đọc ngay sau (cùng lượt render) không
+ *  lấy khung cũ rồi ghi đè. */
+function setView(chart: IChartApi, view: View) {
+  pendingView.set(chart, view);
+  chart.timeScale().setVisibleLogicalRange(view);
+  requestAnimationFrame(() => { if (pendingView.get(chart) === view) pendingView.delete(chart); });
+}
+
+function getView(chart: IChartApi): View | null {
+  return pendingView.get(chart) ?? chart.timeScale().getVisibleLogicalRange();
+}
+
+/** Số nến trống bên phải nến cuối để còn `GUTTER_PX` (tối đa nửa chart) khi khung nhìn có `bars` nến. */
+function gutterBars(chart: IChartApi, bars: number): number {
+  const w = chart.timeScale().width();
+  if (!w) return 8;
+  const px = Math.min(w / 2, GUTTER_PX);
+  return Math.ceil((px * bars) / (w - px));
+}
 
 function snapToBar(bars: Bar[], t: number): UTCTimestamp | null {
   if (!bars.length || t < bars[0].time) return null;
@@ -132,14 +158,20 @@ function botShapes(bot: BotOverlays | undefined, ov: Record<Overlay, boolean>): 
     bot.sr.forEach((z, i) => {
       const role = ROLE[z.role];
       out.push({ id: `sr${i}`, kind: "zone", role: "bot", points: [{ t: z.start, p: z.high }, { t: z.extend_to, p: z.low }],
-        text: `${role.name} ${z.tf} · ${z.touches.length} lần chạm`, marks: touchMarks(z.touches),
+        text: `${role.name} ${z.tf} · ${z.touches.length} chạm`, marks: touchMarks(z.touches), labelRight: true,
         style: { color: role.color, width: 1.5 } });
     });
+    (bot.channels ?? []).forEach((c, i) => c.edges.forEach((e, j) => out.push({
+      id: `ch${i}_${j}`, kind: "trend", role: "bot", points: e.points.map(([t, p]) => ({ t, p })), extendTo: e.extend_to,
+      text: `${CHANNEL.name[c.shape] ?? c.shape} ${c.tf} · ${e.touches} chạm${c.state === "broken" ? " · đã phá" : ""}`,
+      labelRight: true, marks: e.marks.map((m) => ({ t: m.t, p: m.p })),
+      style: { color: CHANNEL.color, width: 2, dash: c.state === "broken" ? "6 4" : undefined },
+    })));
   }
   if (ov.trendlines) {
     bot.trendlines.forEach((l, i) => out.push({
       id: `tl${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p })), extendTo: l.extend_to,
-      text: `Trendline ${l.tf} · ${l.touches} chạm${l.state === "broken" ? " · đã phá, đang retest" : ""}`,
+      text: `Trendline ${l.tf} · ${l.touches} chạm${l.state === "broken" ? " · đã phá, retest" : ""}`, labelRight: true,
       marks: l.marks.map((m) => ({ t: m.t, p: m.p })),
       style: { color: l.side > 0 ? LINE_COLOR.support : LINE_COLOR.resistance, width: 2,
         dash: l.state === "broken" ? "6 4" : undefined },
@@ -160,7 +192,7 @@ function focusShapes(e: MarketMapEntry | null): Shape[] {
   if (!e) return [];
   return e.lines.map((l, i) => ({
     id: `focus${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p })), extendTo: l.extend_to,
-    text: `${l.label} · ${l.marks.length} chạm`,
+    text: `${l.label} · ${l.marks.length} chạm`, labelRight: true,
     marks: l.marks.map((m, j) => ({ t: m.t, p: m.p, text: `${l.side > 0 ? "Đáy" : "Đỉnh"} ${j + 1}` })),
     style: { color: SETUP_COLOR[e.direction], width: l.broken || e.source === "trendline" ? 2.5 : 1.5 },
   }));
@@ -184,7 +216,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   const news = useNews();
   const positions = usePositions();
   const since = history.bars[0]?.time ?? null;
-  const bot = useBotOverlays(source, since, overlays.sr || overlays.trendlines || overlays.setups || overlays.ichimoku);
+  const bot = useBotOverlays(source, since, tf, overlays.sr || overlays.trendlines || overlays.setups || overlays.ichimoku);
   const botName = source.startsWith("bot:") ? source.slice(4) : "";
   const map = useMarketMap(overlays.entries || focus ? botName : "");
   const drawn = useDrawingPlans(botName);  // phương án từ nét vẽ: cùng cách chọn / vẽ / mô tả như điểm vào tiềm năng
@@ -292,11 +324,14 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     if (!chart || !series || !candles.data || !history.bars.length) return;
     const bars = history.bars.map((c) => ({ ...c, time: shift(c.time) }));
     // Nạp thêm nến cũ phía trước: dời khung nhìn đúng số nến vừa thêm để chart không nhảy.
-    const range = chart.timeScale().getVisibleLogicalRange();
+    const range = getView(chart);
     const prevFirst = firstRef.current;
-    const added = prevFirst !== null && lastTfRef.current === tf ? bars.findIndex((b) => b.time === prevFirst) : 0;
+    const newTf = lastTfRef.current !== tf;
+    const added = prevFirst !== null && !newTf ? bars.findIndex((b) => b.time === prevFirst) : 0;
     firstRef.current = bars[0].time;
     barsRef.current = bars;
+    // Ichimoku khung cũ nằm trên lưới thời gian khác (dài hơn về quá khứ) làm lệch chỉ số nến khi đặt khung nhìn.
+    if (newTf) Object.values(ichiRef.current).forEach((s) => s.setData([]));
     series.setData(bars);
     Object.keys(candles.data.ema).forEach((period, i) => {  // EMA tính trên toàn bộ nến (kể cả nến cũ vừa nạp)
       if (!emaRef.current[period]) {
@@ -307,11 +342,11 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
       }
       emaRef.current[period].setData(emaPoints(bars, Number(period)).map((p) => ({ ...p, time: p.time as UTCTimestamp })));
     });
-    if (lastTfRef.current !== tf) {
+    if (newTf) {
       lastTfRef.current = tf;
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 160), to: bars.length + 8 });
+      setView(chart, { from: Math.max(0, bars.length - VIEW_BARS), to: bars.length + gutterBars(chart, VIEW_BARS) });
     } else if (added > 0 && range) {
-      chart.timeScale().setVisibleLogicalRange({ from: range.from + added, to: range.to + added });
+      setView(chart, { from: range.from + added, to: range.to + added });
     }
   }, [history.bars, candles.data, tf]);
 
@@ -325,7 +360,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     if (!chart || !tf) return;
     const ichi = overlays.ichimoku ? bot.data?.ichimoku : null;
     const times = history.bars.map((b) => b.time);
-    const range = chart.timeScale().getVisibleLogicalRange();  // mây vẽ tới trước thêm nến tương lai: giữ khung nhìn
+    const range = getView(chart);  // mây vẽ tới trước thêm nến tương lai: giữ khung nhìn
     const points: Record<string, { time: UTCTimestamp; value: number }[]> = {};
     for (const [key, color, width] of ICHIMOKU_LINES) {
       if (!ichiRef.current[key]) {
@@ -336,7 +371,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
       points[key] = ichi ? onGrid(ichi[key], times, TF_SECONDS[tf] ?? 3600, TF_SECONDS[ichi.tf] ?? 14400) : [];
       ichiRef.current[key].setData(points[key]);
     }
-    if (range) chart.timeScale().setVisibleLogicalRange(range);
+    if (range) setView(chart, range);
     const spanB = new Map(points.span_b.map((p) => [p.time, p.value]));
     cloudRef.current = points.span_a.filter((p) => spanB.has(p.time)).map((p) => ({ t: p.time, a: p.value, b: spanB.get(p.time)! }));
     requestAnimationFrame(drawZones);
@@ -445,8 +480,8 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     scrolledRef.current = key;
     const start = Math.min(focused.start ?? Infinity, ...focused.lines.map((l) => l.points[0][0])) + TZ_OFFSET;
     const first = Math.max(0, bars.findIndex((b) => b.time >= start)) - FOCUS_PAD_BARS;
-    const to = bars.length + FOCUS_PAD_BARS;
-    chart.timeScale().setVisibleLogicalRange({ from: first - ((to - first) * FOCUS_CARD_SHARE) / (1 - FOCUS_CARD_SHARE), to });
+    const to = bars.length + Math.max(FOCUS_PAD_BARS, gutterBars(chart, (bars.length - first) / (1 - FOCUS_CARD_SHARE)));
+    setView(chart, { from: first - ((to - first) * FOCUS_CARD_SHARE) / (1 - FOCUS_CARD_SHARE), to });
   }, [focused, history.bars, tf]);
 
   // Vùng S/R, FVG, OB, setup.

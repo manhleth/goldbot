@@ -167,6 +167,17 @@ web:
       atr: 14
       tol_atr: 0.5
       min_touches: 2
+    follow_chart_tf: true            # vùng S/R + trendline tính lại trên đúng khung chart đang xem (false = gộp các khung bot dùng)
+    chart_max_bars: 3000             # số nến gần nhất của khung chart dùng để dò vùng/trendline (khung nhỏ vẫn nhanh)
+    chart_sr:                        # tham số vùng cho khung chart chưa có trong `sr.timeframes` (khung < M15 dùng nến M15)
+      H1: { swing: 3, lookback: 300, max_age: 180 }
+      M15: { swing: 3, lookback: 300, max_age: 180 }
+    channels:                        # giá tích lũy trong kênh ngắn hạn (mẫu hình hai cạnh của bot, `patterns.window_bars` nến)
+      count: 1                       # → vẽ N kênh rõ nhất (đang chứa giá / vừa phá còn retest), bỏ vùng S/R trong khoảng giá kênh
+      shapes: [channel, wedge, triangle]   # biên song song / hội tụ (loe = biên nới rộng, không phải tích lũy)
+      timeframes: [M15, H1, H4]      # khung ngắn hạn; W1/D1 giữ vùng S/R lớn
+      patterns: { max_pivots: 12 }   # ghi đè tham số mẫu hình của bot chỉ khi vẽ kênh (đủ đỉnh/đáy cho kênh ~80 nến)
+      swing: 3                       # fractal mỗi bên trên khung chart không có trong `patterns.swing`; null cả khối = tắt
   market_map:               # trang Tổng quan → "Bản đồ thị trường" (web/services/market_map.py), tính bằng code bot
     cache_seconds: 120      # tính lại tối đa mỗi N giây (chỉ đổi khi có nến M15 mới)
     trend_tfs: [D1, H4, H1] # khung hiển thị xu hướng EMA

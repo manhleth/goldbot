@@ -15,9 +15,12 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/bot-overlays")
-def bot_overlays(mode: str = "bot:swing", run: str | None = None, since: int | None = None,
+def bot_overlays(mode: str = "bot:swing", run: str | None = None, since: int | None = None, tf: str | None = None,
                  state: AppState = Depends(get_state)) -> dict:
-    """`mode`/`run` = nguồn lệnh đang chọn (bot hoặc một lần backtest); `since` = Unix giây của nến đầu trên chart."""
+    """`mode`/`run` = nguồn lệnh đang chọn (bot hoặc một lần backtest); `since` = Unix giây của nến đầu trên chart;
+    `tf` = khung chart: vùng S/R + trendline tính trên đúng khung đó khi bật `web.bot_overlays.follow_chart_tf`."""
+    if tf and tf not in state.cfg["web"].get("chart_timeframes", []):
+        raise HTTPException(400, f"Khung {tf} không có trong web.chart_timeframes")
     try:
         journal = state.journal(mode)
     except ValueError as exc:
@@ -27,7 +30,8 @@ def bot_overlays(mode: str = "bot:swing", run: str | None = None, since: int | N
         start = pd.Timestamp(since, unit="s", tz="UTC") if since else None
         found = setups(journal, run_id, start, state.cfg["web"]["bot_overlays"]["setups_limit"])
     try:
-        structure = state.overlays.structure(method)
+        follow = state.cfg["web"]["bot_overlays"].get("follow_chart_tf")
+        structure = state.overlays.structure(method, tf if follow else None)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {**structure, "setups": found}

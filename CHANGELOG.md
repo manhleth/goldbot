@@ -807,3 +807,28 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   vô hiệu, R thật; SL trước nếu cùng nến) → thống kê theo loại, tách theo đánh giá của bạn. Lưu `journal/drawing_plans.db`,
   `python main.py reviews` in kèm. Không tự đổi quy tắc: muốn áp dụng phải đề xuất quy tắc + backtest như mục 18 CLAUDE.md.
 - Nét vẽ mới ghi thêm khung vẽ (`tf`) để dựng đúng đường theo chỉ số nến của khung đó.
+
+## 2026-12-10 — Nghiên cứu cách đánh hợp lưu (C0–C2), không đổi bot live
+- Tổng hợp hợp lưu từ tài liệu trong repo (Trade Lab ≥ 3 yếu tố, Active Trading Fibo + S/R + trendline, MJ Capital số tròn +
+  Fibo + MA, K23 đồng thuận khung, spec FVG) thành quy tắc xác định: `docs/knowledge/confluence.md` (kế hoạch định trước),
+  `playbook/confluence.py` (mặc định tắt: chấm `confluence`, vào lệnh `triggers: confluence` + `confluence_entry`).
+- Backtest $100, 2016 → 2026-11 (`docs/reports/confluence-backtest.md`): **không thành phần nào đạt tiêu chí**. Lọc theo hợp
+  lưu làm hai bot kém 16–66R; vùng hợp lưu ≥ 3 loại gộp vào swing +50R nhưng chạy riêng nửa đầu E ≈ 0 (lãi dồn 2025);
+  đồng thuận D1/H4/H1 là điều kiện duy nhất tốt hơn nhất quán nhưng chặn / giảm rủi ro đều giảm tổng R.
+- `tl_bounce` ghi thêm meta `tl_level` (giá trị đường lúc vào) để chấm hợp lưu; không đổi lệnh. Bảng `research/at_report.py
+  --conf` in E theo số loại mức trùng / đồng thuận khung / từng loại mức.
+
+## 2026-12-11 — Lớp vẽ của bot theo khung chart (giao diện, không đổi quy tắc bot)
+- Đổi khung chart chính → vùng S/R + trendline của bot tính lại trên đúng khung đó (cùng quy tắc vùng / `tl_scales` của bot),
+  thay vì luôn gộp W1/D1/H4 + trendline H4/D1. `web.bot_overlays.follow_chart_tf` (false = như cũ), `chart_max_bars`
+  (số nến dò, khung nhỏ vẫn < 1 giây), `chart_sr` (tham số vùng H1/M15). Khung nhỏ hơn M15 (M5) dùng nến M15. Ichimoku và
+  cạnh mẫu hình setup giữ khung của bot.
+- Sửa nối lịch sử D1 dài (nến 22:00 giờ broker) với D1 gộp UTC (00:00): trước đây trùng ~13 tháng nên vùng D1 không bao giờ
+  ra (cả lớp vẽ, bản đồ thị trường, TP của phương án từ nét vẽ); nay chỉ lấy phần D1 dài trước nến D1 đầu tiên.
+- Kênh giá khi tích lũy ngắn hạn (người dùng: đi biên trong thời gian ngắn thì vẽ kênh, S/R trong đó nhiễu và yếu): trên
+  M15/H1/H4, mẫu hình hai cạnh của bot (`playbook/patterns`: kênh song song, nêm, tam giác — không lấy loe) đang chứa giá hoặc
+  vừa bị phá còn trong cửa sổ retest như trendline → vẽ kênh (vàng chanh, nét đứt = đã phá), bỏ vùng S/R nằm trong khoảng
+  giá kênh đã đi qua (thay bằng vùng gần nhất bên ngoài). Chọn kênh nhiều chạm nhất, hoà thì kênh còn hiệu lực gần nhất.
+  `web.bot_overlays.channels` (khung, dạng, `patterns.max_pivots: 12` chỉ cho phần vẽ). H4 11/2026: bắt đúng nêm tăng
+  23/11 → 9/12 (3/3 chạm, phá xuống 10/12) như người dùng vẽ. `patterns.Signal` thêm trường `shape` (không đổi tín hiệu).
+  Chỉ hiển thị — bộ lọc S/R / TP của bot không đổi; muốn bot dùng kênh thay S/R phải backtest.

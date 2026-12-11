@@ -196,6 +196,11 @@ export interface BotTrendline {
   tf: string; swing: number; side: number; state: "active" | "broken"; touches: number;
   points: [number, number][]; extend_to: number; marks: BotTouch[];
 }
+/** Kênh giá tích lũy ngắn hạn (mẫu hình hai cạnh của bot) trên khung chart; range = khoảng giá đã bỏ vùng S/R. */
+export interface BotChannel {
+  tf: string; shape: string; state: "active" | "broken"; range: [number, number];
+  edges: { side: number; touches: number; points: [number, number][]; extend_to: number; marks: BotTouch[] }[];
+}
 export interface BotSetup {
   id: number; time: number; direction: Dir; key: string; tf: string | null; accepted: boolean; reject: string | null;
   breakout: number; edges: [number, number, number, number][];
@@ -206,7 +211,10 @@ export interface BotIchimoku {  // own = nguồn đang chọn có vào lệnh th
   span_b: [number, number][]; chikou: [number, number][];
 }
 export interface BotOverlays {
-  method: string; sr: BotZone[]; trendlines: BotTrendline[]; setups: BotSetup[]; ichimoku?: BotIchimoku | null; error?: string;
+  /** tf = khung tính vùng/trendline (khung chart; nhỏ hơn M15 → M15), null = gộp các khung bot dùng. */
+  method: string; tf?: string | null; sr: BotZone[]; trendlines: BotTrendline[]; channels?: BotChannel[]; setups: BotSetup[];
+  ichimoku?: BotIchimoku | null;
+  error?: string;
 }
 
 /** Điều chỉnh xu hướng bằng tay (execution/manual_bias.py). */

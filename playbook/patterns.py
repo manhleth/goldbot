@@ -150,6 +150,7 @@ class Signal:
     detail: str
     edges: tuple[Edge, ...] = ()
     extreme: float | None = None  # đỉnh cao nhất (SELL) / đáy thấp nhất (BUY) của mô hình — mốc SL kiểu `extreme`
+    shape: str = ""               # mẫu hình hai cạnh: channel / triangle / broadening / wedge ("" = một cạnh, đảo chiều)
 
 
 def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
@@ -184,7 +185,7 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                         extreme = bars.l[start:k + 1].min() if d == B else bars.h[start:k + 1].max()
                         out.append(Signal(k, d, kind, edge_value, target,
                                           f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",
-                                          (upper, lower), extreme=float(extreme)))
+                                          (upper, lower), extreme=float(extreme), shape=shape))
                 bounce_kinds = (["channel_bounce"] if shape == "channel" else []) + (["edge_bounce"] if p.get("edge_bounce") else [])
                 for bounce in bounce_kinds:
                     for d, edge_value, far in ((B, lo, u), (S, u, lo)):
@@ -195,7 +196,7 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                             seen.add(key)
                             out.append(Signal(k, d, bounce, edge_value, far,
                                               f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",
-                                              (upper, lower)))
+                                              (upper, lower), shape=shape))
                 continue
         for side, edge in ((UPPER, upper), (LOWER, lower)):
             neck = edge if edge is not None and edge.touches >= p["neck_touches"] else None

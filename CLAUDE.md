@@ -270,6 +270,9 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - `docs/reports/active-trading-backtest.md`: kết quả T0–T8 ($100, 2016→2026 và từ 2025), chạy bằng `research/at_backtest.py`
   (cấu hình trong `research/experiments.py`, bảng `research/at_report.py`). Chỉ Ichimoku H4 nhóm riêng (swing) và hồi Fibo
   H1→M15 (scalp) đạt tiêu chí; chưa bật live.
+- `docs/knowledge/confluence.md` + `docs/reports/confluence-backtest.md`: cách đánh hợp lưu (≥ 3 loại mức trùng, Fibo + S/R,
+  số tròn, đồng thuận khung) → `playbook/confluence.py` (mặc định tắt), backtest C0–C2 ($100, 2016→2026): không đạt; chỉ
+  đồng thuận D1/H4/H1 có E tốt hơn nhất quán (lọc vẫn giảm tổng R). Vùng hợp lưu ≥ 3 gộp swing +50R nhưng lãi dồn 2025.
 - `playbook/` + `playbook.yaml`: backtest các phương pháp sổ tay (`python main.py playbook --from … --to … [--only xau05]`),
   khung lớn gộp từ M5 theo UTC, mỗi phương pháp một run trong journal (params.title hiện trên giao diện). Chưa có live.
 
@@ -309,6 +312,9 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 
 - Chart chính và tab "Vẽ & nhận xét" của từng lệnh (`frontend/src/components/chart/DrawingLayer.tsx`,
   `components/trades/ReviewPanel.tsx`) lưu vào `journal/reviews.db` (`journal/reviews.py`, API `web/routes/review.py`).
+- Lớp vẽ của bot (vùng S/R + trendline) tính theo khung chart đang xem (`web.bot_overlays.follow_chart_tf`,
+  `bot_overlays.chart_structure`); Ichimoku / cạnh setup vẫn theo khung của bot. Khung M15–H4 đang / vừa tích lũy trong
+  kênh (`bot_overlays.key_channels`, `web.bot_overlays.channels`) → vẽ kênh, bỏ vùng S/R trong kênh (chỉ hiển thị).
 - Khi người dùng nhờ "học từ nhận xét": chạy `python main.py reviews`, tìm lỗi lặp lại, đề xuất quy tắc xác định, backtest
   lại rồi mới áp dụng. Không để bot tự đổi quy tắc từ nhận xét.
 - Phương án từ nét vẽ (2026-12-09, `playbook/drawing_plan.py`, `web/services/drawing_plans.py`, `journal/drawing_plans.py`,

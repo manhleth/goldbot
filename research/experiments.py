@@ -209,6 +209,42 @@ EXPERIMENTS.update({
     "mt_day": {"method": DAY, "title": "ONE-MT scalp: + hồi Fibo H1→M15 + lọc pivot PP",
                "overrides": {**_add(DAY, "fib_pullback", "fib_pullback", FIB_DAY), "pivot_sentiment": True}},
 })
+# ---- Hợp lưu C0–C2 (docs/knowledge/confluence.md, định trước 2026-12-10) ----
+FACTORS = {"tf": "H4", "atr": 14, "tol_atr": 0.3, "families": ["zone", "fib", "ema", "tl", "round", "fvg"],
+           "fib": {"swing": 2, "leg_bars": 30, "min_leg_atr": 3.0}, "ema": 50, "round": 50,
+           "tl": {"swing": 3, "min_touches": 3, "touch_tol_atr": 0.3, "channel_min_touches": 2, "max_pivots": 8,
+                  "break_atr": 0.2},
+           "fvg": {"min_size_atr": 0.3, "body_atr": 1.0, "max_age": 50}}
+FACTORS_DAY = {**FACTORS, "tf": "H1"}
+MTF = {"tfs": ["D1", "H4", "H1"], "fast": 50, "slow": 200, "mode": "measure"}
+LIVE_TRIG = {SWING: SWING_TRIG + ["ichimoku"], DAY: DAY_TRIG}  # trigger bot live (swing có Ichimoku từ 2026-12-09)
+CONF_ENTRY = {"factors": FACTORS, "trigger_tf": "H1", "min_families": 3, "touch_atr": 0.2, "sl_buffer_atr": 0.2,
+              "max_sl_atr": 2.0, "cooldown_bars": 10, "candles": ["engulfing", "pin_bar"],
+              "trigger": {"pin_wick_body_ratio": 2.0, "pin_min_wick_range": 0.5, "doji_body_ratio": 0.1}}
+CONF_ENTRY_DAY = {**CONF_ENTRY, "factors": FACTORS_DAY, "trigger_tf": "M15"}
+for bot, tag, fac, entry in ((SWING, "swing", FACTORS, CONF_ENTRY), (DAY, "day", FACTORS_DAY, CONF_ENTRY_DAY)):
+    conf = {"factors": fac, "mtf": MTF}
+    EXPERIMENTS.update({
+        f"c0_{tag}": {"method": bot, "title": f"C0 {tag}: đo hợp lưu (không đổi quy tắc)",
+                      "overrides": {"confluence": conf}},
+        f"c1_{tag}_tl": {"method": bot, "title": f"C1a {tag}: bật trendline cần ≥ 1 loại mức trùng",
+                         "overrides": {"confluence": {**conf, "require": {"tl_bounce": 1}}}},
+        f"c1_{tag}_pat": {"method": bot, "title": f"C1b {tag}: phá mẫu hình cần cạnh trùng ≥ 1 loại mức",
+                          "overrides": {"confluence": {**conf, "require": {"patterns": 1}}}},
+        f"c1_{tag}_mtf": {"method": bot, "title": f"C1c {tag}: chỉ vào khi D1/H4/H1 đồng thuận",
+                          "overrides": {"confluence": {**conf, "mtf": {**MTF, "mode": "block"}}}},
+        f"c1_{tag}_mtf_risk": {"method": bot, "title": f"C1c {tag}: không đồng thuận → rủi ro ×0,5",
+                               "overrides": {"confluence": {**conf, "mtf": {**MTF, "mode": "risk", "risk": 0.5}}}},
+        f"c2_only_{tag}": {"method": bot, "title": f"C2 chỉ vùng hợp lưu ≥ 3 loại {fac['tf']}→{entry['trigger_tf']}",
+                           "overrides": {**_only("confluence", "confluence_entry", entry), "max_positions": 3}},
+        f"c2_only_{tag}_2": {"method": bot, "title": f"C2 chỉ vùng hợp lưu ≥ 2 loại {fac['tf']}→{entry['trigger_tf']}",
+                             "overrides": {**_only("confluence", "confluence_entry", {**entry, "min_families": 2}),
+                                           "max_positions": 3}},
+        f"c2_{tag}": {"method": bot, "title": f"C2 {tag} + vùng hợp lưu ≥ 3 loại",  # giữ trigger + nhóm riêng của bot live
+                      "overrides": {"triggers": LIVE_TRIG[bot] + ["confluence"], "confluence_entry": entry,
+                                    "confluence": conf}},
+    })
+
 EXPERIMENTS["t8_only_cam_break"] = {
     "method": DAY, "title": "T8 chỉ Camarilla phá H4/L4 H1 (qua lọc bot, không học)",
     "overrides": {**_only("camarilla", "camarilla", {**CAM, "fade": False}), "trend_strength": None}}

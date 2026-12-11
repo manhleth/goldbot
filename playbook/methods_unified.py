@@ -32,6 +32,10 @@ Bộ "Active Trading" (docs/knowledge/active-trading.md mục 7–8, mặc đị
 - `break_quality` (Q1–Q4 cho cú phá mẫu hình, playbook/break_quality.py); `breakout_entry` (vào khi vượt đỉnh mới sau
   nhịp hồi, playbook/breakout_entry.py); `environment` (trạng thái ADX D1 → hệ số rủi ro / chặn, ghi meta env,
   playbook/environment.py); `vol_exit` (đóng lệnh phá vỡ khi biến động lắng, playbook/vol_exit.py).
+Hợp lưu (docs/knowledge/confluence.md, mặc định tắt, playbook/confluence.py):
+- `confluence`: chấm số loại mức trùng tại mức của lệnh bật trendline / phá mẫu hình (meta `conf`), lọc `require`,
+  đồng thuận khung D1/H4/H1 `mtf` (measure | block | risk).
+- `triggers` thêm `confluence` (cấu hình `confluence_entry`): vào lệnh tại cụm mức có ≥ `min_families` loại.
 Mọi lệnh mang khoá `<code>:<loại>@<khung>:...` để lớp học kinh nghiệm chấm điểm theo loại.
 """
 from __future__ import annotations
@@ -52,6 +56,8 @@ from playbook.break_quality import apply_quality
 from playbook.breakout_entry import apply_new_high
 from playbook.camarilla import apply_pivot_sentiment, camarilla
 from playbook.channel_regime import apply_channel
+from playbook.confluence import apply_confluence, confluence_entries
+from playbook.confluence import context as confluence_context
 from playbook.context import annotate
 from playbook.environment import apply_environment
 from playbook.false_break import false_break
@@ -92,7 +98,7 @@ def _structure_trend(df: pd.DataFrame, tf_cfg: dict) -> np.ndarray:
 
 
 TREND_METHODS = {"ema": _ema_trend, "structure": _structure_trend, "ichimoku": trend_ichimoku}
-MEMO_EXTRA = ("fib_pullback", "camarilla", "harmonic")  # hàm tín hiệu đắt (research/at_backtest.py nhớ kết quả)
+MEMO_EXTRA = ("fib_pullback", "camarilla", "harmonic", "confluence_entries", "confluence_context")  # hàm tín hiệu đắt (research/at_backtest.py nhớ kết quả)
 
 
 def trend_frame(data: MarketData, tf_cfg: dict) -> pd.DataFrame:
@@ -243,6 +249,8 @@ def unified(data: MarketData, p: dict) -> Signals:
     since = p["patterns"].get("scan_since")
     if "fib_pullback" in p["triggers"]:  # hồi Fibo hợp lưu 3 khung (active-trading A1), qua lọc như lệnh chính
         orders += fib_pullback(data, p["fib_pullback"], p["code"], book, since)
+    if "confluence" in p["triggers"]:  # vào lệnh tại cụm mức hợp lưu (C2), qua lọc như lệnh chính
+        orders += confluence_entries(data, p["confluence_entry"], p["code"], book, since)
     fades: list[Order] = []
     if "camarilla" in p["triggers"]:  # phá H4/L4 = lệnh chính; đánh ngược H3/L3 = nhóm fade
         brk, fade_c = camarilla(data, p["camarilla"], p["code"], since)
@@ -284,6 +292,9 @@ def unified(data: MarketData, p: dict) -> Signals:
         orders = apply_pivot_sentiment(orders, data)
     if p.get("break_quality"):  # Q1–Q4 cho cú phá mẫu hình (playbook/break_quality.py)
         orders = apply_quality(orders, data, p["break_quality"], env_cfg=p.get("environment"))
+    if p.get("confluence"):  # chấm / lọc hợp lưu cho lệnh bật trendline, phá mẫu hình (C0/C1)
+        cc = p["confluence"]
+        orders = apply_confluence(orders, data, cc, confluence_context(data, cc["factors"]), book)
     if p.get("regime_exit"):
         orders = apply_regime_exit(orders, data, p["regime_exit"])
     if p.get("breakeven"):

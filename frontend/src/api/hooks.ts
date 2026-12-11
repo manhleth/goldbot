@@ -101,12 +101,14 @@ export const useLog = (name: string, auto: boolean) =>
     queryFn: () => api<{ text: string }>(`/api/logs/${name}?lines=400`),
   });
 
-/** Vùng S/R cứng, trendline đa tỉ lệ và setup đã quét của bot theo nguồn đang chọn; `since` = nến đầu trên chart. */
-export const useBotOverlays = (source: Source, since: number | null, enabled: boolean) =>
+/** Vùng S/R cứng, trendline đa tỉ lệ và setup đã quét của bot theo nguồn đang chọn; `since` = nến đầu trên chart,
+ *  `tf` = khung chart (vùng/trendline tính trên đúng khung này khi bật `web.bot_overlays.follow_chart_tf`). */
+export const useBotOverlays = (source: Source, since: number | null, tf: string | null, enabled: boolean) =>
   useQuery({
-    queryKey: ["bot-overlays", source, since], enabled: enabled && since !== null, refetchInterval: 60 * SECOND,
-    placeholderData: (prev) => prev,
-    queryFn: () => api<BotOverlays>(`/api/bot-overlays?${sourceQuery(source)}&since=${since}`),
+    queryKey: ["bot-overlays", source, since, tf], enabled: enabled && since !== null, refetchInterval: 60 * SECOND,
+    // Nạp thêm nến (đổi `since`) → giữ lớp vẽ cũ; đổi khung → bỏ, khỏi vẽ đường của khung cũ lên khung mới.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === tf ? prev : undefined),
+    queryFn: () => api<BotOverlays>(`/api/bot-overlays?${sourceQuery(source)}&since=${since}${tf ? `&tf=${tf}` : ""}`),
   });
 
 /** Bản đồ thị trường của bot: xu hướng + bộ lọc chiều, vùng S/R mạnh, điểm vào tiềm năng (tính lại mỗi nến M15). */

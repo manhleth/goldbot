@@ -96,7 +96,7 @@ def _order(name: str, pr: Projected, k: int, d: Direction, line_value: float, p:
     t = df["close_time"].iat[k]
     return Order(f"{name}:{t:%Y%m%d%H%M}:{d.name}", t, d, MARKET, sl_dist=float(dist), tp_dist=p["tp_r"] * float(dist),
                  reasons=(why, f"trendline {p['line_tf']} {line_value:.2f}", f"xác nhận {p['tf']}"),
-                 meta=_draw(pr, k, d, p["line_tf"]))
+                 meta={**_draw(pr, k, d, p["line_tf"]), "tl_level": float(line_value)})
 
 
 def _trend_ok(pr: Projected, k: int, d: Direction) -> bool:
