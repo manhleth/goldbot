@@ -1007,3 +1007,8 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   Danh sách vào trễ bot ghi mỗi chu kỳ (`late_candidates`) thêm `meta` (hình học mẫu hình) + `tp`.
 - "Bỏ qua" (`POST /api/bots/{tên}/late/dismiss`, kv `late_dismissed`, `execution/late_dismiss.py`): ẩn tín hiệu khỏi danh
   sách và bot không tự vào khi hết hoãn tin/spread; xoá khỏi kv khi quá hạn vào trễ.
+
+## 2026-12-15 — Danh sách vào trễ bỏ tín hiệu ngược chiều đang chặn bằng tay (không đổi quy tắc vào lệnh)
+- Đang ép BUY (chặn SELL) mà danh sách "Tín hiệu bị lỡ — còn vào được" vẫn hiện SELL; bấm vào cũng bị từ chối
+  `manual_bias`. `_publish_late` giờ bỏ tín hiệu có chiều đang bị điều chỉnh / ép xu hướng chặn. Bot vẫn phát hiện mẫu hình
+  cả hai chiều và ghi tín hiệu bị chặn (lý do `manual_bias`) để đo xem điều chỉnh tay có lợi không.

@@ -422,5 +422,17 @@ def test_dismissed_signal_not_listed_and_not_auto_entered(tmp_path):
     bot._late_checks = lambda data, bars, now, before=None: [_late(order)]
     bot._retry_pending(None, None, T, None)                        # hết chặn nhưng người dùng đã bỏ qua → không vào
     assert broker.sent == [] and bot._pending() == []
-    bot._publish_late([_late(order)])
+    bot._publish_late([_late(order)], T)
     assert json.loads(journal.get_kv("late_candidates"))["items"] == []
+
+
+def test_late_list_hides_direction_blocked_by_manual_bias(tmp_path):
+    """Đang ép BUY (chặn SELL) → tín hiệu SELL bị lỡ không hiện "còn vào được" (bấm vào cũng bị manual_bias)."""
+    from execution import manual_bias
+    buy = _decision().order
+    sell = _order(Direction.SELL)
+    bot, _, journal = _guard_bot(tmp_path)
+    bot._base = bot._base.assign(close=3600.0)
+    manual_bias.save(journal, [manual_bias.new_item(None, T - pd.Timedelta(hours=1), hours=24, force="BUY", risk_ack=True)])
+    bot._publish_late([_late(buy), _late(sell)], T)
+    assert [i["direction"] for i in json.loads(journal.get_kv("late_candidates"))["items"]] == ["BUY"]

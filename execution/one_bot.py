@@ -211,7 +211,7 @@ class OneBot:
             self._enter(data, t, now, guard)
         self._retry_pending(data, bars, now, guard)
         self._publish_guard(now, guard, events)
-        self._publish_late(self._late_checks(data, bars, now))
+        self._publish_late(self._late_checks(data, bars, now), now)
         self._store.set_last_bar(t.isoformat())
         self._status_ready = True
 
@@ -455,9 +455,13 @@ class OneBot:
         return self._engine.late_checks(data, bars, now, before, taken,
                                         lambda d: ask if d == Direction.BUY else bid, lc, self._force(now))
 
-    def _publish_late(self, checks: list[LateCheck]) -> None:
+    def _publish_late(self, checks: list[LateCheck], now: pd.Timestamp) -> None:
+        """Danh sách vào trễ cho web: chỉ tín hiệu vào được thật — bỏ cái người dùng đã "Bỏ qua" và cái ngược chiều
+        đang bị chặn bằng tay (điều chỉnh / ép xu hướng), vì bấm vào lệnh cũng sẽ bị từ chối `manual_bias`."""
         skip = late_dismiss.dismissed(self._journal)
-        valid = [c.as_dict() for c in checks if c.reason is None and c.order.key not in skip]
+        bias = manual_bias.load(self._journal)
+        valid = [c.as_dict() for c in checks if c.reason is None and c.order.key not in skip
+                 and manual_bias.block_reason(bias, c.order.direction.name, now, self._base) is None]
         self._journal.set_kv("late_candidates", json.dumps(
             {"checked_at": pd.Timestamp.now(tz="UTC").isoformat(), "items": valid}, ensure_ascii=False))
 
@@ -503,12 +507,12 @@ class OneBot:
         self._ensure().ensure_allowed()
         data, bars = self._market(now)
         checks = self._late_checks(data, bars, now)
-        self._publish_late(checks)
+        self._publish_late(checks, now)
         found = next((c for c in checks if c.order.key == key), None)
         reason = self._enter_check(found, now, data, f"Vào trễ bằng tay {now:%d/%m %H:%M} UTC", "late_manual",
                                    self._guard(now))
         if reason is None:
-            self._publish_late([c for c in checks if c.order.key != key])
+            self._publish_late([c for c in checks if c.order.key != key], now)
         return reason
 
     def _enter_check(self, found: LateCheck | None, now: pd.Timestamp, data, note: str, tag: str,
