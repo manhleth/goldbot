@@ -315,8 +315,9 @@ def entry_notes(bc: dict, p: dict, variant: dict) -> list[str]:
     checks = [f"tối đa {p.get('max_positions', 1)} lệnh mở"]
     ng = bc.get("news_guard") or {}
     if ng.get("enabled"):
-        checks += [f"tin USD mạnh (−{ng['before_minutes']}/+{ng['after_minutes']} phút)",
-                   f"spread ≤ {ng['max_spread_points']} point"]
+        checks.append(f"tin USD mạnh (−{ng['before_minutes']}/+{ng['after_minutes']} phút)")
+        if ng.get("max_spread_points") is not None:
+            checks.append(f"spread ≤ {ng['max_spread_points']} point")
     return [*notes, "Khi nến đóng bot còn kiểm tra: " + ", ".join(checks)]
 
 

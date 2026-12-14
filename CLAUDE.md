@@ -301,7 +301,8 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   (`playbook/late_entry.py`, `bot_common.late_entry`, file yêu cầu `run/bot_<tên>.late.json`).
 - Đóng tay: nút "Đóng" ở bảng lệnh mở → `run/bot_<tên>.close.json` → bot đóng, lý do thoát `manual`.
 - Tin mạnh / spread (từ 2026-12-09, `bot_common.news_guard`, `news/guard.py`): chặn mở lệnh −30/+30 phút quanh tin USD High
-  rồi chờ 2 nến M15 ≤ 2 ATR trước tin (tối đa 4 giờ), spread > 40 point cũng chặn. Tín hiệu bị chặn được hoãn
+  rồi chờ 2 nến M15 ≤ 2 ATR trước tin (tối đa 4 giờ), chặn theo spread tắt từ 2026-12-15
+  (`max_spread_points: null`, người dùng chốt: tài khoản micro spread cao, đã né tin). Tín hiệu bị chặn được hoãn
   (kv `guard_pending`) và tự vào khi hết chặn nếu còn hiệu lực theo `late_entry` (lý do `guard_delayed`). Chưa backtest
   được vì không có lịch tin lịch sử (feed chỉ tuần hiện tại, lưu dồn từ 2026-11-22).
 - Điều chỉnh xu hướng bằng tay (`execution/manual_bias.py`, kv `manual_bias` của journal bot): chỉ chặn chiều lệnh tới khi

@@ -986,3 +986,11 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   tiến trình đang chạy.
 - setup.bat chạy được nhiều lần: git pull → Python/.venv → `doctor --fix` → start_all.bat → `doctor` báo cáo cuối.
 - `data.long_history_from` theo khung (M15 từ 2015, D1 từ 2004 như cache đang dùng cho bộ lọc vĩ mô); `history --from` tùy chọn.
+
+## 2026-12-15 — Bỏ chặn mở lệnh theo spread (người dùng chốt)
+- `bot_common.news_guard.max_spread_points: null` (trước 40): bot không còn hoãn lệnh vì spread rộng. Lý do: tài khoản XM
+  micro (`GOLDmicro`) spread thường ~55 point nên ngưỡng 40 chặn gần như mọi lệnh; bot đã né tin mạnh (±30 phút + chờ ổn
+  định), người dùng đánh giá nền tảng XM ổn định. Chặn theo tin giữ nguyên. Bộ chặn tin/spread chưa backtest được (không
+  có lịch tin lịch sử) nên không có số liệu so sánh; spread thực tế mỗi lệnh vẫn ghi ở `spread_entry` trong journal.
+- doctor: cảnh báo tài khoản chưa có tiền (equity ≤ 0); lỗi gần nhất của bot kèm nguyên nhân (dòng cuối traceback);
+  spread hiện "không chặn theo spread" khi ngưỡng là null.

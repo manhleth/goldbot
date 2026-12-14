@@ -8,6 +8,7 @@ setup.bat / start_all.bat bật lại bằng code + config mới.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import urllib.request
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from core.timeframes import tf_delta
 from data.history import load_csv, long_path, save_long, spec_path
 
 MARKS = {"ok": "[OK]", "warn": "[! ]", "fail": "[X ]"}
+LOG_LINE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")  # đầu dòng log mới (main._setup_logging)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,9 +105,20 @@ def _last_error(log_file: Path, lines: int = 400) -> str | None:
     if not log_file.exists():
         return None
     with open(log_file, encoding="utf-8", errors="replace") as fh:
-        tail = fh.readlines()[-lines:]
-    errors = [ln.strip() for ln in tail if " ERROR " in ln or " CRITICAL " in ln]
-    return errors[-1][:220] if errors else None
+        return last_error(fh.readlines()[-lines:])
+
+
+def last_error(lines: list[str]) -> str | None:
+    """Dòng ERROR/CRITICAL cuối + nguyên nhân (dòng cuối traceback ngay sau nó, nếu có)."""
+    marks = [i for i, ln in enumerate(lines) if " ERROR " in ln or " CRITICAL " in ln]
+    if not marks:
+        return None
+    head, cause = lines[marks[-1]].strip(), None
+    for ln in lines[marks[-1] + 1:]:
+        if LOG_LINE.match(ln):
+            break
+        cause = ln.strip() or cause
+    return f"{head} → {cause}" if cause else head
 
 
 def _web_status(port: int) -> dict | None:
@@ -136,6 +149,8 @@ def account_checks(f: MT5Facts, cfg: dict) -> list[Check]:
                                        f"đòn bẩy 1:{a.leverage}")]
     if not f.demo and cfg["account"]["require_demo"]:
         checks.append(Check("fail", "Loại tài khoản", "account.require_demo: true — bot chỉ chạy tài khoản demo"))
+    if a.equity <= 0:
+        checks.append(Check("warn", "Vốn", f"equity {a.equity:,.2f} {a.currency} — nạp tiền thì bot mới vào được lệnh"))
     if not (a.trade_allowed and a.trade_expert):
         checks.append(Check("warn", "Quyền giao dịch", "broker không cho tài khoản này giao dịch tự động — bot không "
                                                         "đặt được lệnh"))
@@ -155,11 +170,11 @@ def symbol_checks(f: MT5Facts, cfg: dict) -> list[Check]:
                                                                " — chạy với --fix để ghi config.local.yaml"))
     guard = cfg["bot_common"]["news_guard"]
     if f.tick is not None and f.tick.ask > 0 and guard.get("enabled") and i.point:
-        spread, limit = round((f.tick.ask - f.tick.bid) / i.point), guard["max_spread_points"]
-        tip = "" if spread <= limit else (" → bot hoãn mọi lệnh khi spread vượt ngưỡng "
-                                          "(bot_common.news_guard.max_spread_points)")
-        checks.append(Check("ok" if spread <= limit else "warn", "Spread",
-                            f"{spread} point lúc kiểm tra, ngưỡng chặn {limit}{tip}"))
+        spread, limit = round((f.tick.ask - f.tick.bid) / i.point), guard.get("max_spread_points")
+        wide = limit is not None and spread > limit
+        tip = (" → bot hoãn mọi lệnh khi spread vượt ngưỡng (bot_common.news_guard.max_spread_points)" if wide else "")
+        checks.append(Check("warn" if wide else "ok", "Spread", f"{spread} point lúc kiểm tra, "
+                            f"{'không chặn theo spread' if limit is None else f'ngưỡng chặn {limit}'}{tip}"))
     return checks
 
 
