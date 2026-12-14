@@ -994,3 +994,9 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   có lịch tin lịch sử) nên không có số liệu so sánh; spread thực tế mỗi lệnh vẫn ghi ở `spread_entry` trong journal.
 - doctor: cảnh báo tài khoản chưa có tiền (equity ≤ 0); lỗi gần nhất của bot kèm nguyên nhân (dòng cuối traceback);
   spread hiện "không chặn theo spread" khi ngưỡng là null.
+
+## 2026-12-15 — Bot vừa bật lại tính ngay trạng thái chặn (không chờ nến M15 kế tiếp)
+- Bot khởi động trên nến M15 đã xử lý: không quét tín hiệu lại (tránh vào trùng) nhưng tính ngay chặn tin/spread theo config
+  mới, thử vào tín hiệu đang hoãn (theo quy tắc vào trễ như mọi chu kỳ) và danh sách vào trễ; trước đây phải chờ nến M15
+  đóng kế tiếp (tối đa 15 phút) nên web còn hiện trạng thái chặn cũ. Lúc khởi động cũng xóa trạng thái chặn của lần chạy
+  trước. Quy tắc vào lệnh không đổi.

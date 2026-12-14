@@ -392,3 +392,22 @@ def test_max_positions_set_on_web_overrides_playbook(tmp_path):
     assert bot._limit_reason(T, _order(Direction.BUY)) == "max_open_trades"
     with pytest.raises(ValueError):
         bot_settings.save(journal, None, None, T, positions=0)
+
+
+def test_restart_on_processed_bar_refreshes_guard_status_without_rescanning():
+    """Bot vừa bật lại trên nến đã xử lý: tính ngay chặn/hoãn/vào trễ (config mới), không quét tín hiệu lại."""
+    calls = []
+    bot = OneBot.__new__(OneBot)
+    bot.bc, bot._status_ready = {"base_tf": "M15", "signal_days": 400, "experience_refresh_hours": 24}, False
+    bot._refresh_base = lambda now: pd.DataFrame({"time": [T - pd.Timedelta(minutes=15)], "close_time": [T]})
+    bot._store = SimpleNamespace(last_bar=lambda: T.isoformat(), set_last_bar=lambda v: calls.append("set_last_bar"))
+    bot._broker = SimpleNamespace(ensure_allowed=lambda: None)
+    bot._engine = SimpleNamespace(needs_refresh=lambda now, h: False, market=lambda df, tf, now: (None, None))
+    for name in ("_sync", "_refresh_bias", "_manage", "_enter", "_retry_pending", "_publish_guard", "_publish_late"):
+        setattr(bot, name, lambda *a, _n=name, **k: calls.append(_n))
+    bot._news_events, bot._guard, bot._late_checks = (lambda now: []), (lambda now, ev: None), (lambda *a: [])
+    bot.cycle(T)
+    assert calls == ["_retry_pending", "_publish_guard", "_publish_late", "set_last_bar"]
+    calls.clear()
+    bot.cycle(T)                                    # cùng nến, đã tính → không làm gì
+    assert calls == []

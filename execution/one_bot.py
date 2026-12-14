@@ -92,6 +92,7 @@ class OneBot:
         self._late_file = bot_late_file(root, name)
         self._close_file = bot_close_file(root, name)
         self._skew_warned = False
+        self._status_ready = False  # đã tính trạng thái chặn / tín hiệu hoãn / vào trễ ở lần chạy này chưa
         self._charts = Path(self.bc["journal"]).parent / "charts" / f"live_{name}"
         p = {**self._pb["common"], **self._pb["methods"][self.bc["method"]]}
         self._share = float(p.get("capital_share", 1.0))
@@ -131,6 +132,8 @@ class OneBot:
     # ---------- vòng lặp ----------
     def run_forever(self) -> None:
         self._shutdown.unlink(missing_ok=True)
+        # trạng thái chặn của lần chạy trước có thể sai với config mới; chu kỳ (nến M15 đóng) kế tiếp ghi lại
+        self._journal.set_kv("news_guard", "null")
         backoff = self._cfg["live"]["reconnect_backoff_seconds"]
         failures = 0
         while True:
@@ -183,8 +186,11 @@ class OneBot:
     def cycle(self, now: pd.Timestamp) -> None:
         base = self._refresh_base(now)
         t = base["close_time"].iat[-1]
-        if self._store.last_bar() == t.isoformat():
+        new_bar = self._store.last_bar() != t.isoformat()
+        if not new_bar and self._status_ready:
             return
+        # vừa khởi động trên nến đã xử lý: không quét tín hiệu lại, chỉ tính ngay chặn tin/spread (config mới),
+        # tín hiệu đang hoãn và danh sách vào trễ — không phải chờ nến M15 kế tiếp
         self._broker.ensure_allowed()
         engine = self._engine
         if engine.needs_refresh(now, self.bc["experience_refresh_hours"]):
@@ -195,16 +201,19 @@ class OneBot:
                      ", ".join(f"{k} {n} lệnh nháp {e:+.2f}R" for k, (n, e) in summary.items()))
         window = base[base["time"] >= now - pd.Timedelta(days=self.bc["signal_days"])].reset_index(drop=True)
         data, bars = engine.market(window, self.bc["base_tf"], now)
-        self._sync(data)
-        self._refresh_bias(now)
-        self._manage(data, bars, now)
+        if new_bar:
+            self._sync(data)
+            self._refresh_bias(now)
+            self._manage(data, bars, now)
         events = self._news_events(now)
         guard = self._guard(now, events)
-        self._enter(data, t, now, guard)
+        if new_bar:
+            self._enter(data, t, now, guard)
         self._retry_pending(data, bars, now, guard)
         self._publish_guard(now, guard, events)
         self._publish_late(self._late_checks(data, bars, now))
         self._store.set_last_bar(t.isoformat())
+        self._status_ready = True
 
     # ---------- đồng bộ lệnh đã đóng ----------
     def _sync(self, data) -> None:
