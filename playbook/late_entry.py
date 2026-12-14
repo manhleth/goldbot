@@ -33,7 +33,8 @@ class LateCheck:
         o = self.order
         return {"key": o.key, "direction": o.direction.name, "time": o.time.isoformat(), "sl": self.sl,
                 "ref_entry": self.ref_entry, "price": self.price, "chase_r": self.chase_r,
-                "expires": self.expires.isoformat(), "reasons": list(o.reasons)}
+                "expires": self.expires.isoformat(), "reasons": list(o.reasons), "tp": o.tp,
+                "meta": {**o.meta, "sl_dist": o.sl_dist} if o.meta else None}  # hình học mẫu hình → chart trên web
 
 
 def expiry(order: Order, lc: dict) -> pd.Timestamp:

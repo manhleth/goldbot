@@ -31,6 +31,8 @@ export interface NewsGuard {
 export interface LateSignal {
   key: string; direction: Dir; time: string; sl: number | null; ref_entry: number | null; price: number;
   chase_r: number | null; expires: string; reasons: string[]; checked_at: string | null;
+  /** TP tuyệt đối của tín hiệu (null = không đặt TP, dời SL theo swing); meta = hình học mẫu hình + bối cảnh. */
+  tp: number | null; meta: Record<string, unknown> | null;
 }
 export interface LateResult { id: string; key: string; ok: boolean; reason: string | null }
 export interface CloseResult { id: string; ticket: number; ok: boolean; reason: string | null }

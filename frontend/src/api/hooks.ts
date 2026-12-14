@@ -216,6 +216,8 @@ export const actions = {
     send<{ plan_id: number }>("PUT", `/api/drawing-plans/${id}/review`, { verdict, note }),
   lateEntry: ({ name, key }: { name: string; key: string }) =>
     send<LateResult>("POST", `/api/bots/${name}/late`, { key }),
+  lateDismiss: ({ name, key }: { name: string; key: string }) =>
+    send<{ key: string; dismissed: boolean }>("POST", `/api/bots/${name}/late/dismiss`, { key }),
   addBias: (body: BiasRequest) => send<BiasItem>("POST", "/api/bias", body),
   endBias: ({ bot, id }: { bot: string; id: string }) => send("DELETE", `/api/bias/${bot}/${id}`),
   endForce: (_: void) => send<{ ended: number }>("DELETE", "/api/bias/force"),

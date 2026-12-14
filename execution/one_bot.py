@@ -34,7 +34,7 @@ from data.history import load_csv
 from data.mt5_source import MT5Source
 from execution.live import seconds_until_next_close
 from execution.live_store import LiveStore
-from execution import bot_settings, manual_bias
+from execution import bot_settings, late_dismiss, manual_bias
 from execution.mt5_broker import BrokerError, DemoAccountRequired, MT5Broker
 from journal.db import Journal
 from news.calendar import build_calendar
@@ -372,7 +372,11 @@ class OneBot:
 
     def _retry_pending(self, data, bars, now: pd.Timestamp, guard: GuardBlock | None) -> None:
         """Tín hiệu đang hoãn: còn chặn → chờ; hết chặn → vào nếu còn hiệu lực theo quy tắc vào trễ."""
-        pending = self._pending()
+        listed = self._pending()
+        skip = late_dismiss.dismissed(self._journal)
+        pending = [p for p in listed if p["key"] not in skip]
+        if len(pending) != len(listed):
+            self._save_pending(pending)  # người dùng bấm "Bỏ qua" trên web → không tự vào nữa
         if not pending or guard is not None:
             return
         checks = {c.order.key: c for c in self._late_checks(data, bars, now, before=now)}
@@ -452,7 +456,8 @@ class OneBot:
                                         lambda d: ask if d == Direction.BUY else bid, lc, self._force(now))
 
     def _publish_late(self, checks: list[LateCheck]) -> None:
-        valid = [c.as_dict() for c in checks if c.reason is None]
+        skip = late_dismiss.dismissed(self._journal)
+        valid = [c.as_dict() for c in checks if c.reason is None and c.order.key not in skip]
         self._journal.set_kv("late_candidates", json.dumps(
             {"checked_at": pd.Timestamp.now(tz="UTC").isoformat(), "items": valid}, ensure_ascii=False))
 

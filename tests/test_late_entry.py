@@ -23,6 +23,7 @@ def test_valid_when_paper_trade_still_open():
     assert c.reason is None
     assert c.chase_r == -0.2  # SELL vào ở giá cao hơn = tốt hơn 0.2R
     assert c.as_dict()["key"] == o.key
+    assert c.as_dict()["tp"] == o.tp and c.as_dict()["meta"] == ({**o.meta, "sl_dist": o.sl_dist} if o.meta else None)
 
 
 def test_invalid_cases():

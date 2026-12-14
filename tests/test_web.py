@@ -90,3 +90,43 @@ def test_bias_force_needs_risk_ack_and_end_force_clears_all_bots(client):
     items = {(i["bot"], i["id"]): i for i in c.get("/api/bias").json()}
     assert all(items[(name, force["id"])]["ended_by"] == "manual" for name in cfg["bots"])
     assert items[("swing", block["id"])]["ended_by"] is None                     # chặn chiều thường giữ nguyên
+
+
+def test_late_chart_needs_listed_signal_with_pattern_geometry(client):
+    import json
+
+    from journal.db import Journal
+
+    c, config_path = client
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    name = next(iter(cfg["bots"]))
+    with Journal(cfg["bots"][name]["journal"]) as journal:
+        journal.set_kv("late_candidates", json.dumps({"checked_at": "2030-01-01T00:00:00+00:00", "items": [
+            {"key": "k1", "direction": "SELL", "time": "2030-01-01T00:00:00+00:00", "reasons": [], "meta": None}]}))
+    assert c.get(f"/api/bots/{name}/late-chart", params={"key": "khac"}).status_code == 404
+    missing = c.get(f"/api/bots/{name}/late-chart", params={"key": "k1"})
+    assert missing.status_code == 404 and "hình học" in missing.json()["detail"]
+
+
+def test_dismissed_late_signal_hidden_and_pruned_after_expiry(client):
+    import json
+
+    import pandas as pd
+
+    from execution import late_dismiss
+    from journal.db import Journal
+
+    c, config_path = client
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    name = next(iter(cfg["bots"]))
+    item = {"key": "k2", "direction": "BUY", "time": "2030-01-01T00:00:00+00:00", "expires": "2099-01-01T00:00:00+00:00",
+            "reasons": [], "meta": None}
+    with Journal(cfg["bots"][name]["journal"]) as journal:
+        journal.set_kv("late_candidates", json.dumps({"checked_at": None, "items": [item]}))
+        journal.set_kv(late_dismiss.KEY, json.dumps({"old": "2000-01-01T00:00:00+00:00"}))
+    summary = lambda: next(b for b in c.get("/api/bots/summary").json() if b["name"] == name)
+    assert [i["key"] for i in summary()["late"]] == ["k2"]
+    assert c.post(f"/api/bots/{name}/late/dismiss", json={"key": "k2"}).json()["dismissed"] is True
+    assert summary()["late"] == []
+    with Journal(cfg["bots"][name]["journal"]) as journal:
+        assert json.loads(journal.get_kv(late_dismiss.KEY)) == {"k2": item["expires"]}  # "old" hết hạn → xoá

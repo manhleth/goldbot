@@ -1000,3 +1000,10 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   mới, thử vào tín hiệu đang hoãn (theo quy tắc vào trễ như mọi chu kỳ) và danh sách vào trễ; trước đây phải chờ nến M15
   đóng kế tiếp (tối đa 15 phút) nên web còn hiện trạng thái chặn cũ. Lúc khởi động cũng xóa trạng thái chặn của lần chạy
   trước. Quy tắc vào lệnh không đổi.
+
+## 2026-12-15 — Tín hiệu bị lỡ: xem chi tiết + nút Bỏ qua (giao diện, không đổi quy tắc vào lệnh)
+- Bấm tên tín hiệu bị lỡ trên thẻ bot → khung chi tiết: chart mẫu hình (`GET /api/bots/{tên}/late-chart?key=`), xu hướng
+  lúc tín hiệu, lý do, giá vào gốc / giá nếu vào ngay (±R), SL, TP, rủi ro tiền, hạn vào trễ; nút "Vào lệnh trễ" / "Bỏ qua".
+  Danh sách vào trễ bot ghi mỗi chu kỳ (`late_candidates`) thêm `meta` (hình học mẫu hình) + `tp`.
+- "Bỏ qua" (`POST /api/bots/{tên}/late/dismiss`, kv `late_dismissed`, `execution/late_dismiss.py`): ẩn tín hiệu khỏi danh
+  sách và bot không tự vào khi hết hoãn tin/spread; xoá khỏi kv khi quá hạn vào trễ.

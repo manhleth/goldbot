@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ActionIcon, Badge, Button, Group, NumberInput, Popover, Progress, Stack, Text, Tooltip } from "@mantine/core";
-import { IconAdjustments, IconClockPlay, IconPlayerPlay, IconPlayerStop } from "@tabler/icons-react";
+import { IconAdjustments, IconClockPlay, IconPlayerPlay, IconPlayerStop, IconX } from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { actions, useAction } from "../../api/hooks";
@@ -9,6 +9,7 @@ import { RiskCapsInput } from "../common/RiskCapsInput";
 import { fmt, isoLocal, signed, signedMoney } from "../../lib/format";
 import { BOT_LABEL, REJECT_LABEL, kindLabel, label } from "../../lib/labels";
 import { DirBadge } from "../common/badges";
+import { contextOf, TradeDrawer, type TradeDetail } from "../trades/TradeDrawer";
 
 const STALE_MINUTES = 20;
 
@@ -219,27 +220,81 @@ function RiskLine({ bot }: { bot: BotSummary }) {
   );
 }
 
-/** Một tín hiệu bị lỡ: bấm "Vào lệnh" → xác nhận → bot kiểm tra lại với giá hiện tại rồi mới vào. */
+/** Chi tiết tín hiệu bị lỡ để cân nhắc vào trễ: chart mẫu hình, lý do, giá gốc / giá hiện tại, SL, TP, hạn. */
+function lateDetail(bot: BotSummary, item: LateSignal, actions: ReactNode): TradeDetail {
+  const chase = item.chase_r ?? 0;
+  const pct = bot.risk_now ?? bot.risk_pct;
+  return {
+    title: `Tín hiệu bị lỡ · ${kindLabel(item.key)} · ${item.direction}`,
+    chartUrl: `/api/bots/${encodeURIComponent(bot.name)}/late-chart?key=${encodeURIComponent(item.key)}`,
+    reasons: item.reasons,
+    context: contextOf(item.meta ? JSON.stringify(item.meta) : null),
+    actions,
+    rows: [
+      ["Bot", label(BOT_LABEL, bot.name)],
+      ["Tín hiệu lúc", isoLocal(item.time)],
+      ["Chiều", <DirBadge dir={item.direction} size="xs" />],
+      ["Giá vào gốc", fmt(item.ref_entry)],
+      ["Giá nếu vào ngay", <>{fmt(item.price)} <b className={chase > 0 ? "down" : "up"}>
+        ({chase > 0 ? "kém hơn" : "tốt hơn"} {Math.abs(chase).toFixed(2)}R)</b></>],
+      ["SL gốc", fmt(item.sl)],
+      ["TP", item.tp != null ? fmt(item.tp) : "không đặt TP cố định (dời SL theo đỉnh/đáy swing)"],
+      ["Rủi ro nếu chạm SL", pct != null ? `${pct}% vốn bot ≈ ${money(bot.capital * pct / 100)}$ (lot tính lại theo SL)` : "—"],
+      ["Hết hạn vào trễ", isoLocal(item.expires)],
+      ["Giá kiểm tra lúc", isoLocal(item.checked_at)],
+    ],
+  };
+}
+
+/** Một tín hiệu bị lỡ: bấm tên → xem chi tiết; "Vào lệnh" → xác nhận → bot kiểm tra lại với giá hiện tại rồi mới vào. */
 function LateRow({ bot, item }: { bot: BotSummary; item: LateSignal }) {
   const qc = useQueryClient();
   const [opened, setOpened] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const enter = useMutation({
     mutationFn: actions.lateEntry,
     onSuccess: (r) => {
       setOpened(false);
+      setViewing(false);
       notifications.show(r.ok ? { color: "teal", message: `Đã vào lệnh trễ ${kindLabel(item.key)}` }
         : { color: "orange", title: "Không vào lệnh", message: label(REJECT_LABEL, r.reason ?? "") });
       ["bots", "positions", "status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     },
     onError: (err: Error) => notifications.show({ color: "red", title: "Lỗi", message: err.message }),
   });
+  const dismiss = useMutation({
+    mutationFn: actions.lateDismiss,
+    onSuccess: () => {
+      setOpened(false);
+      setViewing(false);
+      notifications.show({ color: "gray", message: `Đã bỏ qua ${kindLabel(item.key)} — bot không tự vào tín hiệu này` });
+      qc.invalidateQueries({ queryKey: ["bots"] });
+    },
+    onError: (err: Error) => notifications.show({ color: "red", title: "Lỗi", message: err.message }),
+  });
+  const confirm = () => enter.mutate({ name: bot.name, key: item.key });
+  const skip = () => dismiss.mutate({ name: bot.name, key: item.key });
   const chase = item.chase_r ?? 0;
+  const drawerActions = (
+    <Group gap="sm" wrap="nowrap">
+      <Button color="blue" leftSection={<IconClockPlay size={14} />} loading={enter.isPending} onClick={confirm}>
+        Vào lệnh trễ {item.direction}
+      </Button>
+      <Button variant="default" leftSection={<IconX size={14} />} loading={dismiss.isPending} onClick={skip}>
+        Bỏ qua
+      </Button>
+      <Text size="xs" c="dimmed">Bot kiểm tra lại với giá mới nhất (còn hiệu lực, chưa chạy quá xa, số lệnh mở, tin mạnh,
+        điều chỉnh xu hướng) rồi mới vào; lot tính lại theo SL để rủi ro tiền không đổi.</Text>
+    </Group>
+  );
   return (
     <Group gap={6} wrap="nowrap">
       <DirBadge dir={item.direction} size="xs" />
-      <Tooltip multiline w={320} label={item.reasons.join(" · ") || kindLabel(item.key)}>
-        <Text size="xs" truncate style={{ flex: 1 }}>{kindLabel(item.key)} · {isoLocal(item.time)}</Text>
+      <Tooltip label="Bấm để xem chi tiết (chart, lý do, giá, SL) trước khi quyết định vào lệnh">
+        <Text size="xs" truncate style={{ flex: 1, cursor: "pointer", textDecoration: "underline dotted" }}
+          onClick={() => setViewing(true)}>{kindLabel(item.key)} · {isoLocal(item.time)}</Text>
       </Tooltip>
+      <TradeDrawer detail={viewing ? lateDetail(bot, item, drawerActions) : null} onClose={() => setViewing(false)} />
       <Popover opened={opened} onChange={setOpened} position="bottom-end" shadow="md" withArrow>
         <Popover.Target>
           <Button size="compact-xs" variant="light" leftSection={<IconClockPlay size={12} />} onClick={() => setOpened((o) => !o)}>
@@ -254,12 +309,18 @@ function LateRow({ bot, item }: { bot: BotSummary; item: LateSignal }) {
             <Text size="xs">SL gốc {fmt(item.sl)} · lot tính lại theo SL để rủi ro tiền không đổi</Text>
             <Text size="xs" c="dimmed">Hết hạn {isoLocal(item.expires)} · giá kiểm tra lúc {isoLocal(item.checked_at)};
               bot kiểm tra lại với giá mới nhất trước khi vào.</Text>
-            <Button size="xs" color="blue" loading={enter.isPending} onClick={() => enter.mutate({ name: bot.name, key: item.key })}>
+            <Button size="xs" variant="subtle" onClick={() => { setOpened(false); setViewing(true); }}>Xem chi tiết + chart</Button>
+            <Button size="xs" color="blue" loading={enter.isPending} onClick={confirm}>
               Xác nhận vào lệnh
             </Button>
           </Stack>
         </Popover.Dropdown>
       </Popover>
+      <Tooltip label="Bỏ qua: ẩn tín hiệu này, bot không tự vào khi hết hoãn">
+        <ActionIcon size="sm" variant="subtle" color="gray" loading={dismiss.isPending} onClick={skip} aria-label="Bỏ qua">
+          <IconX size={14} />
+        </ActionIcon>
+      </Tooltip>
     </Group>
   );
 }

@@ -27,6 +27,8 @@ export interface TradeDetail {
   context?: string[];
   /** Có thì thêm tab "Vẽ & nhận xét" (chart tương tác để vẽ và chỉ ra lỗi sai). */
   review?: ReviewRef;
+  /** Nút thao tác đặt trên cùng (vd "Vào lệnh trễ" của tín hiệu bị lỡ). */
+  actions?: ReactNode;
 }
 
 function parseReasons(raw: string | string[] | null | undefined): string[] {
@@ -149,6 +151,7 @@ export function TradeDrawer({ detail, onClose }: { detail: TradeDetail | null; o
       overlayProps={{ backgroundOpacity: 0.4, blur: 1 }}>
       {detail && (
         <Stack gap="md">
+          {detail.actions}
           <Charts detail={detail} />
           {detail.levels && (
             <div className="level-grid">{detail.levels.map((b) => <LevelCard key={b.label} box={b} />)}</div>

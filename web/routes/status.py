@@ -7,11 +7,11 @@ import time
 import uuid
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from core.mt5_client import broker_symbol
-from execution import bot_settings
+from execution import bot_settings, late_dismiss
 from risk.sizing import capped_risk
 from execution.live import shutdown_file
 from execution.one_bot import bot_close_file, bot_late_file, bot_shutdown_file
@@ -82,6 +82,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         open_legs = journal.rows("SELECT COUNT(*) AS n FROM live_legs WHERE status = 'open'")[0]["n"]
         heartbeat, experience = journal.get_kv("heartbeat"), journal.get_kv("experience")
         late = journal.get_kv("late_candidates")
+        skipped = late_dismiss.dismissed(journal)
         guard = journal.get_kv("news_guard")
         initial = journal.get_kv("live_initial_equity")
         share = float(journal.get_kv("capital_share") or 1.0)
@@ -114,7 +115,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         "last_signal": last[0] if last else None, "initial_equity": float(initial) * share if initial else None,
         "capital_share": share,
         "experience": json.loads(experience) if experience else {},
-        "late": _late_items(late, now),
+        "late": [i for i in _late_items(late, now) if i["key"] not in skipped],
         "news_guard": json.loads(guard) if guard else None,
     }
 
@@ -152,6 +153,39 @@ def _ask_bot(state: AppState, name: str, path, payload: dict, result_kv: str) ->
         time.sleep(0.5)
     path.unlink(missing_ok=True)
     raise HTTPException(504, "Bot chưa phản hồi (có thể đang bận) — thử lại sau ít phút")
+
+
+@router.get("/bots/{name}/late-chart")
+def late_chart(name: str, key: str, state: AppState = Depends(get_state)) -> Response:
+    """Chart mẫu hình của một tín hiệu bị lỡ (từ danh sách vào trễ bot ghi mỗi chu kỳ) + nến sau tín hiệu."""
+    from web.services.signal_chart import render_signal
+
+    if name not in state.cfg.get("bots", {}):
+        raise HTTPException(404, f"Không có bot {name}")
+    with state.journal(f"bot:{name}") as journal:
+        raw = journal.get_kv("late_candidates")
+    item = next((i for i in (json.loads(raw) if raw else {}).get("items", []) if i["key"] == key), None)
+    if item is None:
+        raise HTTPException(404, "Tín hiệu không còn trong danh sách vào trễ")
+    signal = {**item, "meta": json.dumps(item["meta"]) if item.get("meta") else None}
+    svg = render_signal(signal, state.cfg, state.gateway, f"TÍN HIỆU BỊ LỠ · {key}")
+    if svg is None:
+        raise HTTPException(404, "Tín hiệu này không có hình học mẫu hình để vẽ chart")
+    return Response(svg, media_type="image/svg+xml")
+
+
+@router.post("/bots/{name}/late/dismiss")
+def late_dismiss_signal(name: str, body: LateRequest, state: AppState = Depends(get_state)) -> dict:
+    """Bỏ qua một tín hiệu bị lỡ: ẩn khỏi danh sách vào trễ, bot không tự vào khi hết hoãn (không đặt lệnh nào)."""
+    if name not in state.cfg.get("bots", {}):
+        raise HTTPException(404, f"Không có bot {name}")
+    now = pd.Timestamp.now(tz="UTC")
+    with state.journal(f"bot:{name}") as journal:
+        items = {i["key"]: i for i in _late_items(journal.get_kv("late_candidates"), now)}
+        expires = items[body.key]["expires"] if body.key in items else (
+            now + pd.Timedelta(hours=state.cfg["bot_common"]["late_entry"]["max_age_hours"])).isoformat()
+        late_dismiss.dismiss(journal, body.key, expires, now)
+    return {"key": body.key, "dismissed": True}
 
 
 @router.post("/bots/{name}/late")

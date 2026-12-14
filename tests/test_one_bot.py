@@ -411,3 +411,16 @@ def test_restart_on_processed_bar_refreshes_guard_status_without_rescanning():
     calls.clear()
     bot.cycle(T)                                    # cùng nến, đã tính → không làm gì
     assert calls == []
+
+
+def test_dismissed_signal_not_listed_and_not_auto_entered(tmp_path):
+    from execution import late_dismiss
+    order = _decision().order
+    bot, broker, journal = _guard_bot(tmp_path)
+    bot._save_pending([{"key": order.key, "reason": "spread_wide", "at": T.isoformat()}])
+    late_dismiss.dismiss(journal, order.key, (T + pd.Timedelta(hours=48)).isoformat(), T)
+    bot._late_checks = lambda data, bars, now, before=None: [_late(order)]
+    bot._retry_pending(None, None, T, None)                        # hết chặn nhưng người dùng đã bỏ qua → không vào
+    assert broker.sent == [] and bot._pending() == []
+    bot._publish_late([_late(order)])
+    assert json.loads(journal.get_kv("late_candidates"))["items"] == []
