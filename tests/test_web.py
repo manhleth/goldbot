@@ -67,3 +67,26 @@ def test_config_validation_keeps_file(client):
     bad = before.replace("require_demo: true", "require_demo: false")
     assert c.put("/api/config", json={"text": bad}).status_code == 400
     assert Path(path).read_text(encoding="utf-8") == before
+
+
+def test_bias_force_needs_risk_ack_and_end_force_clears_all_bots(client):
+    import pandas as pd
+
+    from execution import manual_bias
+    from journal.db import Journal
+
+    c, config_path = client
+    body = {"bots": ["swing"], "force": "BUY", "risk_ack": False, "release_above": 4100, "release_below": None,
+            "hours": None, "note": ""}
+    assert c.post("/api/bias", json=body).status_code == 400                     # thiếu xác nhận rủi ro
+    block = c.post("/api/bias", json={**body, "force": None, "block": "SELL"}).json()
+    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    now = pd.Timestamp.now(tz="UTC")
+    force = manual_bias.new_item(None, now, release_above=4100.0, force="BUY", risk_ack=True)
+    for name in cfg["bots"]:
+        with Journal(cfg["bots"][name]["journal"]) as j:
+            manual_bias.save(j, manual_bias.load(j) + [force])
+    assert c.delete("/api/bias/force").json() == {"ended": len(cfg["bots"])}
+    items = {(i["bot"], i["id"]): i for i in c.get("/api/bias").json()}
+    assert all(items[(name, force["id"])]["ended_by"] == "manual" for name in cfg["bots"])
+    assert items[("swing", block["id"])]["ended_by"] is None                     # chặn chiều thường giữ nguyên

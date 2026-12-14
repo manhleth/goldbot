@@ -191,6 +191,21 @@ web:
       timeframes: [M15, H1, H4]      # khung ngắn hạn; W1/D1 giữ vùng S/R lớn
       patterns: { max_pivots: 12 }   # ghi đè tham số mẫu hình của bot chỉ khi vẽ kênh (đủ đỉnh/đáy cho kênh ~80 nến)
       swing: 3                       # fractal mỗi bên trên khung chart không có trong `patterns.swing`; null cả khối = tắt
+  smc:                      # nút "SMC" trên chart chính (web/services/smc.py) — CHỈ HIỂN THỊ, bot không dùng
+    max_bars: 1500          # số nến đã đóng gần nhất của khung chart đem tính
+    swing: 5                # fractal cấu trúc lớn: BOS/CHoCH, đỉnh/đáy mạnh–yếu, Premium/Discount, OTE, quét, Breaker
+    internal: null          # fractal cấu trúc nhỏ (iBOS/iCHoCH); null = không vẽ (người dùng: chỉ điểm quan trọng)
+    max_breaks: 2           # số BOS/CHoCH cấu trúc lớn gần nhất
+    ote: [0.62, 0.79]       # vùng hồi OTE (tỉ lệ range)
+    equal_swing: 3          # fractal tìm EQH/EQL
+    equal_atr: 0.1          # hai đỉnh/đáy chênh ≤ 0.1 × ATR(14) = bằng nhau
+    equal_each_side: 1      # chỉ EQH/EQL chưa bị quét/phá, gần giá nhất mỗi phía
+    sweep_lookback: 100     # chỉ đánh dấu quét đỉnh/đáy cấu trúc lớn trong N nến cuối
+    max_sweeps: 2           # số lần quét gần nhất
+    order_block: { min_move_atr: 2.0, search_bars: 10 }   # order block (structure/order_block.py) để tìm Breaker
+    breakers_each_side: 1   # Breaker còn hiệu lực gần giá nhất mỗi phía
+    session: asia           # đỉnh/đáy phiên (sessions.windows) gần nhất đã kết thúc; null = tắt
+    session_tfs: [M5, M15, H1]   # chỉ vẽ đỉnh/đáy phiên trên các khung này
   market_map:               # trang Tổng quan → "Bản đồ thị trường" (web/services/market_map.py), tính bằng code bot
     cache_seconds: 120      # tính lại tối đa mỗi N giây (chỉ đổi khi có nến M15 mới)
     trend_tfs: [D1, H4, H1] # khung hiển thị xu hướng EMA
@@ -431,6 +446,14 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
     max_wait_minutes: 240   # quá N phút sau tin vẫn chưa ổn định → thôi chặn theo tin đó
     max_spread_points: 40   # spread lúc vào > N point → hoãn (mọi lúc); demo thường 15–19 point — chỉnh theo tài khoản
   request_timeout_seconds: 90   # web chờ bot trả lời yêu cầu bấm tay (vào trễ, đóng tay); bot có thể đang bận chu kỳ
+  manual_force:             # "Ép chiều" trên web (execution/manual_bias.py): tín hiệu của bot theo chiều ép bỏ qua bộ lọc chiều
+    overrides:              # khối phương pháp (playbook.yaml) bị ghi đè khi ép; chỉ áp cho khối đang bật. CHƯA BACKTEST
+      trend_filter: { mode: "off" }   # EMA50/200 H4 không chặn chiều ép
+      macro: { mode: "off" }          # vĩ mô W1/D1 không chặn (vẫn ghi bối cảnh, hệ số rủi ro khi cùng chiều)
+      channel: null                   # kênh D1 (nếu bật)
+      channel_bias: null              # hướng channel Telegram (nếu bật)
+    warn_tfs: [D1, H4, H1, M15]       # khung so xu hướng EMA để cảnh báo lệnh ép ngược chiều (web)
+    ema: [50, 200]
 
 bots:                       # mỗi bot một tiến trình, magic và journal riêng → chạy song song trên cùng tài khoản demo
   swing: { method: one_swing_wave_tp, variant: hold_tf, magic: 20261124, journal: journal/live_swing.db, comment: ONE-SW,

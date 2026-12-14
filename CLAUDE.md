@@ -301,6 +301,9 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   được vì không có lịch tin lịch sử (feed chỉ tuần hiện tại, lưu dồn từ 2026-11-22).
 - Điều chỉnh xu hướng bằng tay (`execution/manual_bias.py`, kv `manual_bias` của journal bot): chỉ chặn chiều lệnh tới khi
   giá đóng cửa phá mốc / hết giờ; lý do bỏ tín hiệu `manual_bias`.
+  Ép chiều (từ 2026-12-14, `force` + `risk_ack`, `bot_common.manual_force`): chặn chiều ngược lại + tín hiệu của bot theo
+  chiều ép bỏ qua bộ lọc chiều (EMA H4, vĩ mô); giao diện cảnh báo khung ngược chiều (`GET /api/bias/trends`) và bắt xác
+  nhận rủi ro. Lệnh chỉ có nhờ ép mang meta `manual_force`. Chưa backtest.
 - Trang "Kênh Telegram": web tự đọc channel công khai (`feeds.channels` + channel thêm trên web, bảng `channels` trong
   journal/feeds.db). Chỉ để người dùng đọc plan; bot không vào lệnh theo bài.
 - Khi người dùng nhờ "đọc channel": chạy `python main.py feeds-digest` (→ run/feeds_digest.md), đọc chữ + mở ảnh các bài,
@@ -324,6 +327,9 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   chứng minh hơn ngẫu nhiên; lọc theo số chạm + thử thì không.
   Thử trong phương pháp (`important` của sổ vùng `sr_zones.build_book`, mặc định tắt; mục 5 báo cáo): làm bot kém đi →
   bot vẫn dùng mọi vùng, vùng lớp vẽ ẩn đi vẫn có ích làm vùng cản.
+- Nút "SMC" trên chart (2026-12-14, `web/services/smc.py`, `GET /api/smc`, `web.smc`): BOS/CHoCH lớn + nhỏ, đỉnh/đáy
+  mạnh–yếu, Premium/Discount/OTE, EQH/EQL, quét thanh khoản, Breaker, PDH/PDL/PWH/PWL, phiên Á. CHỈ HIỂN THỊ — người dùng
+  không muốn áp vào phương pháp.
 - Khi người dùng nhờ "học từ nhận xét": chạy `python main.py reviews`, tìm lỗi lặp lại, đề xuất quy tắc xác định, backtest
   lại rồi mới áp dụng. Không để bot tự đổi quy tắc từ nhận xét.
 - Phương án từ nét vẽ (2026-12-09, `playbook/drawing_plan.py`, `web/services/drawing_plans.py`, `journal/drawing_plans.py`,

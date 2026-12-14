@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from core.config import timeframes
 from web.services.analysis import analysis_payload, candles_payload
+from web.services.smc import smc_payload
 from web.services.market import DataUnavailable
 from web.state import AppState, get_state
 
@@ -53,3 +54,21 @@ def analysis(tf: str, state: AppState = Depends(get_state)) -> dict:
     _check_tf(state, tf)
     frames, source = _frames(state)
     return {"source": source, **analysis_payload(frames, state.cfg, tf)}
+
+
+_SMC_CACHE: dict[str, tuple[tuple, dict]] = {}
+
+
+@router.get("/smc")
+def smc(tf: str, state: AppState = Depends(get_state)) -> dict:
+    """Chỉ báo SMC của khung chart `tf` (web/services/smc.py), tính lại khi có nến mới."""
+    frames, source = _frames(state)
+    if tf not in frames:
+        raise HTTPException(400, f"Khung {tf} không có trong web.chart_timeframes")
+    key = (source, frames[tf]["time"].iat[-1], *(f["time"].iat[-1] for f in frames.values()))
+    hit = _SMC_CACHE.get(tf)
+    if hit is None or hit[0] != key:
+        hit = (key, smc_payload(frames, tf, state.cfg["web"]["smc"], state.cfg["sessions"], pd.Timestamp.now(tz="UTC")))
+        _SMC_CACHE[tf] = hit
+    return {"source": source, **hit[1]}
+

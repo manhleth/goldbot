@@ -43,7 +43,7 @@ from news.store import NewsStore
 from playbook import chart_svg
 from playbook.late_entry import LateCheck
 from playbook.orders import Order
-from playbook.live_engine import Decision, OneEngine
+from playbook.live_engine import Decision, Force, OneEngine
 from playbook.portfolio import stack_reason
 from playbook.runner import load_playbook, signal_row
 from playbook.simulator import Outcome
@@ -280,6 +280,14 @@ class OneBot:
                 self._broker.close_position(pos)
                 log.info("[%s] %s: giá đã phá đỉnh/đáy %s → đóng", self.name, leg["setup_key"], leg["trail"])
 
+    def _force(self, now: pd.Timestamp) -> Force | None:
+        """Ép chiều bằng tay đang hiệu lực (web, kv `manual_bias`) → các bộ lọc chiều được bỏ qua cho chiều đó."""
+        item = manual_bias.active_force(manual_bias.load(self._journal), now, self._base)
+        if item is None:
+            return None
+        overrides = (self.bc.get("manual_force") or {}).get("overrides") or {}
+        return Force(Direction[item["force"]], overrides, item["id"], item.get("note") or "")
+
     def _refresh_bias(self, now: pd.Timestamp) -> None:
         """Đánh dấu điều chỉnh xu hướng bằng tay đã hết hiệu lực (hết giờ / giá đóng cửa phá mốc) để web hiển thị."""
         items, changed = manual_bias.refresh(manual_bias.load(self._journal), now, self._base)
@@ -287,14 +295,15 @@ class OneBot:
             manual_bias.save(self._journal, items)
             for item in items:
                 if item.get("ended_at") == now.isoformat():
-                    log.info("[%s] Điều chỉnh xu hướng %s (chặn %s) hết hiệu lực: %s", self.name, item["id"],
-                             item["block"], item["ended_by"])
+                    what = f"ép {item['force']}" if item.get("force") else f"chặn {item['block']}"
+                    log.info("[%s] Điều chỉnh xu hướng %s (%s) hết hiệu lực: %s", self.name, item["id"], what,
+                             item["ended_by"])
 
     # ---------- vào lệnh ----------
     def _enter(self, data, t: pd.Timestamp, now: pd.Timestamp, guard: GuardBlock | None = None) -> None:
         step = self._base["close_time"].iat[-1] - self._base["time"].iat[-1]
         since = pd.Timestamp(self._journal.get_kv("last_signal_time") or (t - step).isoformat())
-        decisions = sorted(self._engine.decide(data, since), key=lambda x: x.order.time)
+        decisions = sorted(self._engine.decide(data, since, self._force(t)), key=lambda x: x.order.time)
         deferred = []
         for decision in decisions:
             reason = decision.reject or self._block_reason(decision, t, step, guard)
@@ -428,7 +437,7 @@ class OneBot:
         taken = {r["setup_key"] for r in self._journal.rows("SELECT setup_key FROM live_legs")}
         bid, ask = self._broker.quote()
         return self._engine.late_checks(data, bars, now, before, taken,
-                                        lambda d: ask if d == Direction.BUY else bid, lc)
+                                        lambda d: ask if d == Direction.BUY else bid, lc, self._force(now))
 
     def _publish_late(self, checks: list[LateCheck]) -> None:
         valid = [c.as_dict() for c in checks if c.reason is None]

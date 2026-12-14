@@ -21,6 +21,9 @@ const OVERLAYS: [Overlay, string, string][] = [
   ["entries", "Điểm vào", "Điểm vào tiềm năng của bot (bản đồ thị trường): mức giá mẫu hình đang hình thành sẽ phá / "
     + "trendline 3 chạm. Nét đứt đậm + SL: bot sẽ vào; chấm mờ: đang bị chặn (ngược chiều lọc, lớp học…)"],
   ["setups", "Setup bot", "Cạnh mẫu hình các tín hiệu bot đã quét (nét đứt mờ: bị bỏ qua)"],
+  ["smc", "SMC", "Chỉ báo SMC của khung đang xem (chỉ để xem, bot không dùng): BOS/CHoCH cấu trúc lớn (liền) và nhỏ "
+    + "(iBOS/iCHoCH, đứt), đỉnh/đáy mạnh–yếu, Premium/Discount + EQ 50% + OTE 62–79%, EQH/EQL, quét thanh khoản (Sweep), "
+    + "Breaker, PDH/PDL, PWH/PWL, đỉnh/đáy phiên Á"],
   ["trades", "Lệnh", "Điểm vào/thoát và SL/TP lệnh đang mở"],
   ["news", "Tin", "Tin kinh tế Mỹ"],
   ["fvg", "FVG", "Phân tích cũ (không dùng trong ONE)"],

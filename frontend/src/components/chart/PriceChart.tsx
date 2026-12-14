@@ -3,8 +3,8 @@ import {
   createChart, CrosshairMode, LineStyle,
   type IChartApi, type IPriceLine, type ISeriesApi, type ITimeScaleApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import { useAnalysis, useBotOverlays, useCandles, useDrawingPlans, useMarketMap, useNews, usePositions, useTrades } from "../../api/hooks";
-import type { Analysis, BotIchimoku, BotOverlays, Candle, MarketMapEntry, ZoneOverlay } from "../../api/types";
+import { useAnalysis, useBotOverlays, useCandles, useDrawingPlans, useMarketMap, useNews, usePositions, useSmc, useTrades } from "../../api/hooks";
+import type { Analysis, BotIchimoku, BotOverlays, Candle, MarketMapEntry, Smc, ZoneOverlay } from "../../api/types";
 import { LABEL_EXTEND_PX, type Shape } from "../../lib/drawing";
 import { isoSeconds, TF_SECONDS, TZ_OFFSET } from "../../lib/format";
 import { SETUP_ABBR, kindLabel } from "../../lib/labels";
@@ -128,10 +128,71 @@ function nearestZones(zones: ZoneOverlay[], price: number, perSide: number): Zon
   return [...zones.filter((z) => z.low <= price && price <= z.high), ...above, ...below];
 }
 
-function zonesToDraw(a: Analysis | undefined, bars: Bar[], ov: Record<Overlay, boolean>): DrawZone[] {
+/** SMC (chỉ xem): màu theo chiều phá / vai trò. */
+const SMC = {
+  BUY: "#089981", SELL: "#f23645", liquidity: "#ff9800", ote: "#ffb74d",
+  premium: "rgba(242,54,69,.05)", discount: "rgba(8,153,129,.05)",
+  level: { PDH: "#b39ddb", PDL: "#b39ddb", PWH: "#4dd0e1", PWL: "#4dd0e1" } as Record<string, string>, session: "#ffd54f",
+};
+const SMC_LABEL = { BOS: "BOS", CHOCH: "CHoCH" } as const;
+const EQ_STATUS = { active: "", swept: " · đã quét", broken: " · đã phá" } as const;
+
+/** Vùng SMC: Premium / Discount (nền mờ), OTE, Breaker gần giá. */
+function smcZones(smc: Smc | undefined, price: number): DrawZone[] {
+  const out: DrawZone[] = [];
+  const r = smc?.range;
+  if (r && !r.broken) {  // đỉnh/đáy mạnh đã bị đóng cửa phá → range hết ý nghĩa
+    const start = shift(r.start);
+    out.push({ low: r.equilibrium, high: r.top.price, start, fill: SMC.premium, line: SMC.SELL, label: "Premium" });
+    out.push({ low: r.bottom.price, high: r.equilibrium, start, fill: SMC.discount, line: SMC.BUY, label: "Discount" });
+    out.push({ low: r.ote.low, high: r.ote.high, start, fill: "rgba(255,183,77,.10)", line: SMC.ote,
+      label: `OTE ${Math.round(r.ote.from * 100)}–${Math.round(r.ote.to * 100)}%` });
+  }
+  nearestZones(smc?.breakers ?? [], price, FVG_EACH_SIDE).forEach((z) => out.push({ ...z, start: shift(z.start),
+    label: `Breaker ${z.direction === "BUY" ? "hỗ trợ" : "kháng cự"}`, fill: "rgba(120,123,134,.12)",
+    line: z.direction === "BUY" ? SMC.BUY : SMC.SELL }));
+  return out;
+}
+
+/** Nét SMC (chỉ đọc): BOS/CHoCH, đỉnh/đáy mạnh–yếu, EQ 50%, EQH/EQL, đường quét thanh khoản, PDH/PDL/PWH/PWL, phiên. */
+function smcShapes(smc: Smc | undefined, last: number | undefined): Shape[] {
+  if (!smc || last === undefined) return [];
+  const out: Shape[] = [];
+  (smc.structure ?? []).forEach((b, i) => {
+    const swing = b.scope === "swing";
+    out.push({ id: `smc_b${i}`, kind: "trend", role: "bot", points: [{ t: b.from, p: b.level }, { t: b.to, p: b.level }],
+      text: `${swing ? "" : "i"}${SMC_LABEL[b.kind]}`,
+      style: { color: SMC[b.direction as "BUY" | "SELL"], width: swing ? 1.5 : 1, dash: swing ? undefined : "4 3", opacity: swing ? 1 : 0.8 } });
+  });
+  const r = smc.range;
+  if (r) {
+    [r.top, r.bottom].forEach((pt, i) => out.push({ id: `smc_r${i}`, kind: "trend", role: "bot", labelRight: true,
+      points: [{ t: pt.time, p: pt.price }, { t: last, p: pt.price }],
+      text: `${pt.label}${r.broken && pt.label.startsWith("Strong") ? " · đã phá" : ""}`,
+      style: { color: pt.label.startsWith("Strong") ? SMC[i ? "BUY" : "SELL"] : CHART.axis, width: 1.5 } }));
+    if (!r.broken) out.push({ id: "smc_eq", kind: "trend", role: "bot", labelRight: true, text: "EQ 50%",
+      points: [{ t: r.start, p: r.equilibrium }, { t: last, p: r.equilibrium }], style: { color: CHART.axis, width: 1, dash: "2 3" } });
+  }
+  (smc.equal ?? []).forEach((e, i) => {
+    const active = e.status === "active";
+    out.push({ id: `smc_e${i}`, kind: "trend", role: "bot", labelRight: active, text: `${e.kind}${EQ_STATUS[e.status]}`,
+      points: [{ t: e.a.t, p: e.level }, { t: e.end ?? last, p: e.level }],
+      marks: [e.a, e.b].map((m) => ({ t: m.t, p: m.p, below: e.side === "low" })),
+      style: { color: SMC.liquidity, width: 1.2, dash: active ? undefined : "4 3", opacity: active ? 1 : 0.6 } });
+  });
+  (smc.sweeps ?? []).forEach((w, i) => out.push({ id: `smc_w${i}`, kind: "trend", role: "bot",
+    points: [{ t: w.from, p: w.level }, { t: w.time, p: w.level }], style: { color: SMC.liquidity, width: 1, dash: "1 3" } }));
+  (smc.levels ?? []).forEach((lv, i) => out.push({ id: `smc_l${i}`, kind: "trend", role: "bot", labelRight: true, text: lv.name,
+    points: [{ t: lv.start, p: lv.price }, { t: last, p: lv.price }],
+    style: { color: SMC.level[lv.name] ?? SMC.session, width: 1, dash: "6 4" } }));
+  return out;
+}
+
+function zonesToDraw(a: Analysis | undefined, bars: Bar[], ov: Record<Overlay, boolean>, smc?: Smc): DrawZone[] {
   if (!bars.length) return [];
   const out: DrawZone[] = [];
   const price = bars[bars.length - 1].close;
+  if (ov.smc) out.push(...smcZones(smc, price));
   if (!a?.ready || !a.overlays) return out;
   if (ov.fvg) nearestZones(a.overlays.fvgs, price, FVG_EACH_SIDE).forEach((z) => out.push({ ...z, start: shift(z.start), label: "FVG",
     fill: z.direction === "BUY" ? "rgba(38,166,154,.12)" : "rgba(239,83,80,.12)", line: z.direction === "BUY" ? CHART.candleUp : CHART.candleDown }));
@@ -227,6 +288,7 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
   const loadOlder = useRef(history.loadOlder);
   loadOlder.current = history.loadOlder;
   const analysis = useAnalysis(tf);
+  const smc = useSmc(tf, overlays.smc);
   const { source, focus, setFocus } = useUi();
   const trades = useTrades(source);
   const news = useNews();
@@ -426,6 +488,14 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
           color: s.accepted ? SETUP_COLOR[s.direction] : CHART.axis, text: s.accepted ? s.key.split(":")[1] ?? "" : "" });
       }
     }
+    if (overlays.smc) {
+      for (const w of smc.data?.sweeps ?? []) {
+        const t = place(w.time + TZ_OFFSET);
+        const sell = w.direction === "SELL";  // quét đỉnh → có thể giảm
+        if (t) markers.push({ time: t, position: sell ? "aboveBar" : "belowBar", shape: sell ? "arrowDown" : "arrowUp",
+          color: SMC.liquidity, size: 0.6, text: "Sweep" });
+      }
+    }
     if (overlays.swings && analysis.data?.overlays) {
       for (const s of analysis.data.overlays.swings) {
         const t = place(s.time + TZ_OFFSET);
@@ -434,8 +504,8 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
     }
     markers.sort((a, b) => (a.time as number) - (b.time as number));
     series.setMarkers(markers);
-  }, [trades.data, news.data, analysis.data, bot.data, overlays.trades, overlays.news, overlays.swings, overlays.setups,
-    history.bars, tf]);
+  }, [trades.data, news.data, analysis.data, bot.data, smc.data, overlays.trades, overlays.news, overlays.swings,
+    overlays.setups, overlays.smc, history.bars, tf]);
 
   // Đường giá của lệnh đang mở.
   useEffect(() => {
@@ -502,14 +572,16 @@ export function PriceChart({ drawing }: { drawing?: ChartDrawing }) {
 
   // Vùng S/R, FVG, OB, setup.
   useEffect(() => {
-    zonesRef.current = zonesToDraw(analysis.data, barsRef.current, overlays);
+    zonesRef.current = zonesToDraw(analysis.data, barsRef.current, overlays, smc.data);
     requestAnimationFrame(drawZones);
-  }, [analysis.data, history.bars, overlays, drawZones]);
+  }, [analysis.data, smc.data, history.bars, overlays, drawZones]);
 
   // Đang xem một điểm vào: chỉ giữ vùng S/R của bot làm nền, bỏ trendline / setup khác cho khỏi lẫn với cạnh mẫu hình.
-  const fixed = useMemo(() => (focused
+  const lastT = history.bars[history.bars.length - 1]?.time;
+  const smcFixed = useMemo(() => (overlays.smc ? smcShapes(smc.data, lastT) : []), [overlays.smc, smc.data, lastT]);
+  const fixed = useMemo(() => [...(focused
     ? [...botShapes(bot.data, { ...overlays, trendlines: false, setups: false }), ...focusShapes(focused)]
-    : botShapes(bot.data, overlays)), [bot.data, overlays, focused]);
+    : botShapes(bot.data, overlays)), ...smcFixed], [bot.data, overlays, focused, smcFixed]);
 
   const axis = useMemo(() => ({
     times: history.bars.map((c) => c.time + TZ_OFFSET), step: TF_SECONDS[tf ?? "H1"] ?? 3600,

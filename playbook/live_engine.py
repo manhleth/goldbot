@@ -6,6 +6,7 @@ tính từ cùng chuỗi swing như backtest.
 """
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -35,6 +36,46 @@ class Decision:
     reject: str | None  # None = được vào lệnh
 
 
+@dataclass(frozen=True)
+class Force:
+    """Ép chiều bằng tay (execution/manual_bias.py): tín hiệu chiều `direction` bỏ qua các bộ lọc chiều `overrides`."""
+    direction: Direction
+    overrides: dict          # khoá phương pháp → giá trị ghi đè (dict gộp vào khối cũ, None = tắt khối)
+    item_id: str
+    note: str = ""
+
+
+FILTER_LABEL = {"trend_filter": "lọc EMA xu hướng", "macro": "lọc vĩ mô", "channel": "kênh D1",
+                "channel_bias": "hướng channel Telegram"}
+
+
+def force_params(p: dict, overrides: dict) -> dict:
+    """Tham số phương pháp khi ép chiều: chỉ ghi đè bộ lọc đang bật (không bật thêm bộ lọc đang tắt)."""
+    out = dict(p)
+    for key, value in overrides.items():
+        if not p.get(key):
+            continue
+        out[key] = {**p[key], **value} if isinstance(value, dict) and isinstance(p[key], dict) else value
+    return out
+
+
+def bypassed(p: dict, overrides: dict) -> list[str]:
+    """Tên các bộ lọc chiều đang bật sẽ bị bỏ qua khi ép."""
+    return [FILTER_LABEL.get(k, k) for k in overrides if p.get(k)]
+
+
+def force_orders(normal: list[Order], forced: list[Order], force: Force, skipped: list[str]) -> list[Order]:
+    """Tín hiệu thường + tín hiệu chiều ép chỉ có nhờ bỏ bộ lọc (thêm lý do + meta `manual_force`). Tín hiệu thường
+    ngược chiều ép vẫn giữ để bot ghi lý do bị chặn (`manual_bias`)."""
+    keys = {o.key for o in normal}
+    reason = f"Ép {force.direction.name} bằng tay (#{force.item_id}): bỏ qua {', '.join(skipped) or 'không bộ lọc nào'}"
+    if force.note:
+        reason += f" — {force.note}"
+    extra = [dataclasses.replace(o, reasons=(*o.reasons, reason), meta={**o.meta, "manual_force": force.item_id})
+             for o in forced if o.direction == force.direction and o.key not in keys]
+    return sorted(normal + extra, key=lambda o: o.time)
+
+
 class OneEngine:
     def __init__(self, cfg: dict, pb: dict, method: str, variant: str, spec: SymbolSpec) -> None:
         self._cfg = cfg
@@ -51,8 +92,8 @@ class OneEngine:
     def market(self, base: pd.DataFrame, base_tf: str, now: pd.Timestamp) -> tuple[MarketData, Bars]:
         return build_market(base, base_tf, self._cfg, self._spec, now)
 
-    def _signals(self, data: MarketData, since: pd.Timestamp | None) -> list[Order]:
-        p = dict(self.p)
+    def _signals(self, data: MarketData, since: pd.Timestamp | None, params: dict | None = None) -> list[Order]:
+        p = dict(params or self.p)
         if since is not None:
             p["scan_since"] = since
             if "patterns" in p:
@@ -78,15 +119,23 @@ class OneEngine:
         return self.experience_at is None or now - self.experience_at >= pd.Timedelta(hours=hours)
 
     # ---------- quyết định ----------
-    def decide(self, data: MarketData, since: pd.Timestamp) -> list[Decision]:
-        """Tín hiệu hình thành sau `since`, kèm lý do bị lọc (nếu có)."""
+    def decide(self, data: MarketData, since: pd.Timestamp, force: Force | None = None) -> list[Decision]:
+        """Tín hiệu hình thành sau `since`, kèm lý do bị lọc (nếu có). `force`: thêm tín hiệu chiều ép mà các bộ lọc
+        chiều đã bỏ (vẫn qua lớp học và mọi bộ lọc khác)."""
         orders = [o for o in self._signals(data, since) if o.time > since]
+        if force is not None:
+            params = force_params(self.p, force.overrides)
+            forced = [o for o in self._signals(data, since, params) if o.time > since]
+            orders = force_orders(orders, forced, force, bypassed(self.p, force.overrides))
         dropped: list[Outcome] = []
         if self.p.get("channel_bias"):
             fb = self._cfg["feeds"]["bias"]
             series = load_bias(self._cfg["feeds"]["db"], fb["channel"], fb["symbol"])
-            orders, against = apply_bias(orders, series, self.p["channel_bias"]["valid_days"],
-                                         self.p["channel_bias"]["mode"])
+            exempt = force is not None and "channel_bias" in force.overrides
+            kept = [o for o in orders if exempt and o.meta.get("manual_force")]
+            orders, against = apply_bias([o for o in orders if not (exempt and o.meta.get("manual_force"))], series,
+                                         self.p["channel_bias"]["valid_days"], self.p["channel_bias"]["mode"])
+            orders = sorted(orders + kept, key=lambda o: o.time)
             dropped += against
         if self.p.get("learning"):
             if self._experience is None:
@@ -96,11 +145,11 @@ class OneEngine:
         return [Decision(o, None) for o in orders] + [Decision(o.order, o.reason) for o in dropped]
 
     def late_checks(self, data: MarketData, bars: Bars, now: pd.Timestamp, before: pd.Timestamp, taken: set[str],
-                    price: Callable[[Direction], float], lc: dict) -> list[LateCheck]:
+                    price: Callable[[Direction], float], lc: dict, force: Force | None = None) -> list[LateCheck]:
         """Tín hiệu qua bộ lọc, hình thành trong `max_age_hours` gần nhất nhưng trước `before` (bot không tự vào),
         chưa có lệnh (`taken`) → kiểm tra còn vào trễ được không."""
         since = now - pd.Timedelta(hours=lc["max_age_hours"])
-        orders = [x.order for x in self.decide(data, since)
+        orders = [x.order for x in self.decide(data, since, force)
                   if x.reject is None and x.order.time < before and x.order.key not in taken]
         if not orders:
             return []

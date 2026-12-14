@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
-  Analysis, BacktestMethod, BiasItem, BiasRequest, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
+  Analysis, BacktestMethod, Smc, BiasItem, BiasRequest, BiasTrends, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
   CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, MarketMap, NewsResp, PlanVerdict, PositionsResp, Report,
   ReversalBacktest, ReversalChartData, ReversalList, ReversalOptions, ReviewChartData, ReviewItem, ReviewOptions, ReviewedRow, Run,
   SignalRow, Status, Trade,
@@ -19,6 +19,12 @@ export const useCandles = (tf: string | null, enabled: boolean) =>
     queryFn: () => api<CandlesResp>(`/api/candles?tf=${tf}&bars=800`),
   });
 
+export const useSmc = (tf: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: ["smc", tf], enabled: !!tf && enabled, refetchInterval: 60 * SECOND, placeholderData: keepPreviousData,
+    queryFn: () => api<Smc>(`/api/smc?tf=${tf}`),
+  });
+
 export const useAnalysis = (tf: string | null) =>
   useQuery({
     queryKey: ["analysis", tf], enabled: !!tf, refetchInterval: 30 * SECOND,
@@ -33,6 +39,12 @@ export const usePositions = () =>
 
 export const useBias = () =>
   useQuery({ queryKey: ["bias"], queryFn: () => api<BiasItem[]>("/api/bias"), refetchInterval: 30 * SECOND });
+
+export const useBiasTrends = (bots: string[], enabled: boolean) =>
+  useQuery({
+    queryKey: ["bias-trends", bots], enabled: enabled && bots.length > 0, refetchInterval: 60 * SECOND,
+    queryFn: () => api<BiasTrends[]>(`/api/bias/trends?${bots.map((b) => `bots=${encodeURIComponent(b)}`).join("&")}`),
+  });
 
 export const useFeedChannels = () =>
   useQuery({ queryKey: ["feed-channels"], queryFn: () => api<FeedChannel[]>("/api/feeds/channels"), refetchInterval: 60 * SECOND });
@@ -193,6 +205,7 @@ export const actions = {
     send<LateResult>("POST", `/api/bots/${name}/late`, { key }),
   addBias: (body: BiasRequest) => send<BiasItem>("POST", "/api/bias", body),
   endBias: ({ bot, id }: { bot: string; id: string }) => send("DELETE", `/api/bias/${bot}/${id}`),
+  endForce: (_: void) => send<{ ended: number }>("DELETE", "/api/bias/force"),
   addFeedChannel: (name: string) => send<{ name: string }>("POST", "/api/feeds/channels", { name }),
   removeFeedChannel: (name: string) => send("DELETE", `/api/feeds/channels/${encodeURIComponent(name)}`),
   syncFeeds: () => send("POST", "/api/feeds/sync"),

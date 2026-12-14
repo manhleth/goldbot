@@ -877,3 +877,31 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   bot kém đi (bớt vùng cản → lọt lệnh kém; swing mất gần hết lệnh sóng); chỉ bật ≥ 2 ATR: scalp kém, swing +23,7R / 10 năm
   nhưng dồn vào 2020 và từ 2025 −3,0R → không áp.
 
+## 2026-12-14 — Ép chiều bằng tay trên web (người dùng yêu cầu, CHƯA BACKTEST)
+- Thẻ "Điều chỉnh xu hướng" (Tổng quan) thêm chế độ "Ép chiều" (Ép BUY / Ép SELL) bên cạnh "Chặn chiều": trong lúc ép, bot
+  chặn chiều ngược lại và tín hiệu của CHÍNH bot theo chiều ép được bỏ qua các bộ lọc chiều
+  (`bot_common.manual_force.overrides`: EMA50/200 H4 → mode off, vĩ mô → mode off, kênh D1 / hướng channel nếu bật). Bot vẫn
+  chỉ vào khi có tín hiệu (phá mẫu hình, bật trendline, lệnh sóng, Ichimoku) và vẫn qua vùng S/R, lớp học, ADX D1 của bot
+  ngày, số lệnh, tin mạnh/spread. Không tự mở lệnh khi không có tín hiệu.
+- Hết ép khi nến đóng cửa vượt mốc / hết giờ như điều chỉnh chặn. Mâu thuẫn (ép BUY khi đang chặn BUY, ép hai chiều) bị từ
+  chối (409).
+- Bắt buộc xác nhận rủi ro: giao diện hiện xu hướng EMA các khung `warn_tfs` (D1/H4/H1/M15), khung nào ngược chiều ép, bộ
+  lọc nào bị bỏ qua / vẫn chặn (`GET /api/bias/trends`), phải tích ô xác nhận mới lưu được; API từ chối nếu thiếu
+  `risk_ack`. Điều chỉnh lưu `force`, `risk_ack_at`, `against` (khung ngược chiều lúc tạo).
+- Đo hiệu quả: lệnh chỉ có nhờ ép mang meta `manual_force` (id điều chỉnh) + lý do "Ép … bằng tay … bỏ qua …"; tín hiệu
+  thường giữ nguyên. Backtest không có ép (quyết định tay của người dùng).
+- Bỏ ép: khung "Đang ép …" ở đầu thẻ có nút "Bỏ ép chiều" (`DELETE /api/bias/force`, kết thúc mọi ép chiều trên mọi bot),
+  mỗi dòng ép có nút "Bỏ ép". Ô "Hoặc sau (giờ)" để trống mặc định; chỉ bắt điền khi không có mức giá nào.
+
+## 2026-12-14 — Nút "SMC" trên chart chính (chỉ hiển thị, bot không dùng)
+- Người dùng yêu cầu thêm các hình vẽ SMC quan trọng vào biểu đồ, KHÔNG áp dụng vào phương pháp. `web/services/smc.py` +
+  `GET /api/smc?tf=` (cấu hình `web.smc`), tính trên nến đã đóng của khung chart đang xem, dùng lại `structure/`:
+  BOS/CHoCH cấu trúc lớn (fractal 5, nét liền) + nhỏ (fractal 2, iBOS/iCHoCH nét đứt); đỉnh/đáy mạnh–yếu theo lần phá cấu
+  trúc lớn gần nhất; Premium/Discount + EQ 50% + OTE 62–79% (ẩn khi giá đã đóng cửa qua đỉnh/đáy mạnh); EQH/EQL (chênh ≤
+  0.1 ATR, trạng thái đã quét / đã phá); quét thanh khoản (râu vượt swing rồi đóng cửa quay lại); Breaker (OB bị đóng cửa
+  xuyên, đổi vai); PDH/PDL, PWH/PWL, đỉnh/đáy phiên Á gần nhất.
+- Giao diện: một nút "SMC" (mặc định tắt) trong lớp hiển thị của chart. Bot vào lệnh / backtest không đổi.
+- Chỉ giữ điểm quan trọng (người dùng: chart quá rối): bỏ cấu trúc nhỏ (`internal: null`), 2 BOS/CHoCH lớn gần nhất,
+  EQH/EQL chưa bị lấy gần giá nhất mỗi phía, 2 lần quét đỉnh/đáy cấu trúc lớn gần nhất, Breaker (từ OB cấu trúc lớn) gần
+  giá nhất mỗi phía, đỉnh/đáy phiên Á chỉ trên M5/M15/H1.
+

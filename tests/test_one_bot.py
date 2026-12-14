@@ -321,7 +321,7 @@ class DecideEngine(FakeEngine):
         super().__init__()
         self.decisions = decisions
 
-    def decide(self, data, since):
+    def decide(self, data, since, force=None):
         return self.decisions
 
 

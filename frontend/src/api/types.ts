@@ -54,6 +54,19 @@ export interface Candle { time: number; open: number; high: number; low: number;
 export interface CandlesResp { source: "mt5" | "cache"; candles: Candle[]; ema: Record<string, { time: number; value: number }[]> }
 
 export interface ZoneOverlay { low: number; high: number; start: number; direction?: Dir; touches?: number }
+/** Chỉ báo SMC của khung chart (GET /api/smc, web/services/smc.py) — chỉ hiển thị. Thời gian = giây Unix UTC. */
+export interface SmcPoint { price: number; time: number; label: string }
+export interface Smc {
+  source: string; tf: string; error?: string;
+  structure?: { scope: "swing" | "internal"; kind: "BOS" | "CHOCH"; direction: Dir; level: number; from: number; to: number }[];
+  range?: { direction: Dir; start: number; broken: boolean; top: SmcPoint; bottom: SmcPoint; equilibrium: number;
+    ote: { low: number; high: number; from: number; to: number } } | null;
+  equal?: { kind: "EQH" | "EQL"; side: "high" | "low"; level: number; a: { t: number; p: number }; b: { t: number; p: number };
+    status: "active" | "swept" | "broken"; end: number | null }[];
+  sweeps?: { direction: Dir; level: number; from: number; time: number; extreme: number }[];
+  breakers?: { direction: Dir; low: number; high: number; start: number }[];
+  levels?: { name: string; price: number; start: number }[];
+}
 export interface SetupInfo { name: string; direction: Dir; low: number; high: number; invalidation: number; score: number; reasons: string[]; key: string }
 export interface Analysis {
   source: string; ready: boolean; message?: string; time: number; direction: Dir;
@@ -220,15 +233,22 @@ export interface BotOverlays {
   error?: string;
 }
 
-/** Điều chỉnh xu hướng bằng tay (execution/manual_bias.py). */
+/** Điều chỉnh xu hướng bằng tay (execution/manual_bias.py); `force` = ép chiều (bỏ qua bộ lọc chiều của bot). */
 export interface BiasItem {
   id: string; bot: string; block: "BUY" | "SELL" | "BOTH"; created_at: string;
   release_above: number | null; release_below: number | null; expires: string | null;
   note: string; source: string | null; ended_at: string | null; ended_by: string | null; active: boolean;
+  force?: "BUY" | "SELL"; risk_ack_at?: string; against?: string[];
 }
 export interface BiasRequest {
-  bots: string[]; block: "BUY" | "SELL" | "BOTH"; release_above: number | null; release_below: number | null;
-  hours: number | null; note: string; source?: string | null;
+  bots: string[]; block: "BUY" | "SELL" | "BOTH" | null; release_above: number | null; release_below: number | null;
+  hours: number | null; note: string; source?: string | null; force?: "BUY" | "SELL" | null; risk_ack?: boolean;
+}
+/** Xu hướng EMA các khung + bộ lọc chiều sẽ bị bỏ qua khi ép (GET /api/bias/trends). */
+export interface BiasTrends {
+  bot: string; error?: string; price?: number; time?: string;
+  frames?: { tf: string; state: number; text: string; close: number; ema_fast: number; ema_slow: number }[];
+  gates?: MarketMapGate[]; bypass?: string[];
 }
 export interface FeedChannel { name: string; from_config: boolean; posts: number; last_sync: string | null; last_error: string | null }
 export interface FeedPost {
@@ -302,7 +322,7 @@ export interface ReversalChartData extends ReviewChartData {
 export interface ReviewedRow { scope: string; verdict: string | null; updated_at: string }
 
 /** Bản đồ thị trường của một bot (trang Tổng quan, /api/market-map, web/services/market_map.py). */
-export interface MarketMapGate { name: string; state: number; allow: number[]; detail: string }
+export interface MarketMapGate { key?: string; name: string; state: number; allow: number[]; detail: string; bypassed?: boolean }
 export interface MarketMapZone {
   tf: string; low: number; high: number; role: "resistance" | "support" | "inside"; touches: number;
   distance: number; distance_atr: number | null;

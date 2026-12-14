@@ -63,7 +63,7 @@ def direction_gates(data: MarketData, p: dict, macro: pd.DataFrame | None = None
         keep = TREND_MODES[tc.get("mode", "with")]
         t, fast_side = int(row["trend"]), int(row["fast_side"])
         view = ema_trend(data.frame(tc["tf"]), tc.get("fast", 50), tc.get("slow", 200))
-        gates.append({"name": f"EMA{tc.get('fast', 50)}/{tc.get('slow', 200)} {tc['tf']}", "state": t,
+        gates.append({"key": "trend_filter", "name": f"EMA{tc.get('fast', 50)}/{tc.get('slow', 200)} {tc['tf']}", "state": t,
                       "allow": [d for d in (1, -1) if keep(t, fast_side, d)],
                       "detail": f"giá {view['close']:.2f}, EMA{tc.get('fast', 50)} {view['ema_fast']:.2f}, "
                                 f"EMA{tc.get('slow', 200)} {view['ema_slow']:.2f}"})
@@ -74,14 +74,15 @@ def direction_gates(data: MarketData, p: dict, macro: pd.DataFrame | None = None
         since = (f"từ {series['close_time'].iat[-1]:%d/%m/%Y} ({series['tf'].iat[-1]}: {series['pattern'].iat[-1]})"
                  if len(series) else "chưa có cú phá dài hạn")
         blocks = mc.get("mode") == "block_against" and state != 0
-        gates.append({"name": "Vĩ mô (phá mẫu hình W1/D1)", "state": state,
+        gates.append({"key": "macro", "name": "Vĩ mô (phá mẫu hình W1/D1)", "state": state,
                       "allow": [state] if blocks else [1, -1], "detail": since})
     sc = p.get("trend_strength")
     if sc:
         row = strength_frame(data.frame(sc["tf"]), sc).iloc[-1]
         allow = [d for d in (1, -1) if passes(row, d, sc)]
         detail = f"ADX {row['adx']:.1f} (cần ≥ {sc['adx']['min']})" if sc.get("adx") else ""
-        gates.append({"name": f"Xu hướng rõ {sc['tf']}", "state": 0, "allow": allow, "detail": detail})
+        gates.append({"key": "trend_strength", "name": f"Xu hướng rõ {sc['tf']}", "state": 0, "allow": allow,
+                      "detail": detail})
     return gates
 
 

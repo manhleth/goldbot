@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Source } from "../api/client";
 
-/** sr / trendlines / setups / ichimoku / entries = lớp vẽ của bot (phương pháp ONE); fvg / ob / swings = phân tích cũ. */
-export type Overlay = "ema" | "sr" | "trendlines" | "ichimoku" | "entries" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
+/** sr / trendlines / setups / ichimoku / entries = lớp vẽ của bot (phương pháp ONE); smc = chỉ báo SMC (chỉ xem);
+ *  fvg / ob / swings = phân tích cũ. */
+export type Overlay = "ema" | "sr" | "trendlines" | "ichimoku" | "entries" | "smc" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
 export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "reversal" | "telegram" | "backtest" | "config" | "logs";
 
 interface UiState {
@@ -22,7 +23,7 @@ interface UiState {
 export interface EntryFocus { id: string; tf: string }
 
 const DEFAULT_OVERLAYS: Record<Overlay, boolean> = {
-  ema: true, sr: true, trendlines: true, ichimoku: true, entries: true, fvg: false, ob: false, swings: false, setups: false, trades: true, news: true,
+  ema: true, sr: true, trendlines: true, ichimoku: true, entries: true, smc: false, fvg: false, ob: false, swings: false, setups: false, trades: true, news: true,
 };
 const STORAGE_KEY = "goldbot.ui";
 
