@@ -59,6 +59,6 @@ def connect(cfg: dict) -> Any:
         error = mt5.last_error()
         found = find_symbol(tradable_symbols(mt5), cfg["mt5"].get("symbol_aliases") or [])
         mt5.shutdown()
-        hint = f" — broker có {found}: chạy `python main.py mt5-check` để dùng tên này" if found else ""
+        hint = f" — broker có {found}: chạy setup.bat (hoặc `python main.py doctor --fix`) để dùng tên này" if found else ""
         raise ConnectionError(f"Không chọn được symbol {symbol}: {error}{hint}")
     return mt5

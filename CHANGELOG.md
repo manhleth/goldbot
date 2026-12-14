@@ -975,3 +975,14 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   `mt5-check` báo loại tài khoản, chỉ dừng khi `require_demo: true` mà tài khoản là thật.
 - Quy tắc vào/ra lệnh không đổi. Kết quả live demo tới lúc này: swing 6 lệnh −4,2R, ngày 5 lệnh −3,2R (dưới 30 lệnh,
   chưa kết luận được).
+
+## 2026-12-15 — `doctor`: kiểm tra + sửa máy chạy bot một lần (không đổi quy tắc vào lệnh)
+- `python main.py doctor [--fix]` (`ops/doctor.py`, thay `mt5-check`): code (git), config (+ config.local.yaml), MT5 nối
+  server, Algo Trading, tài khoản (loại, quyền giao dịch tự động), symbol vàng của broker (tên, thông số, spread so với
+  `news_guard.max_spread_points`), lịch sử cache bot cần (`bot_common.cache_file` đủ mới để nối với `fetch_bars`, đủ
+  `history_days`; D1_long ≤ `d1_long_max_age_days`), web (đang chạy code/config cũ?), từng bot (nhịp, lỗi gần nhất trong log).
+  `--fix`: ghi symbol vào config.local.yaml, tải lại lịch sử thiếu/cũ, dừng êm bot + tắt web đang nghe cổng để bật lại.
+- Lý do: máy XM chạy web + bot cũ (bật trước khi cập nhật) nên vẫn tìm XAUUSD dù đã có bản sửa; start_all không thay được
+  tiến trình đang chạy.
+- setup.bat chạy được nhiều lần: git pull → Python/.venv → `doctor --fix` → start_all.bat → `doctor` báo cáo cuối.
+- `data.long_history_from` theo khung (M15 từ 2015, D1 từ 2004 như cache đang dùng cho bộ lọc vĩ mô); `history --from` tùy chọn.

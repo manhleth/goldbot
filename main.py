@@ -190,50 +190,27 @@ def cmd_history(cfg: dict, args) -> int:
     import pandas as pd
 
     from core.mt5_client import broker_symbol, connect
-    from data.history import save_spec, spec_path
+    from data.history import long_path, save_long, spec_path
     from data.mt5_source import MT5Source
 
+    start = args.start or cfg["data"]["long_history_from"].get(args.tf)
+    if start is None:
+        print(f"Khung {args.tf} chưa có mốc trong data.long_history_from — thêm --from YYYY-MM-DD")
+        return 1
     source = MT5Source(connect(cfg), broker_symbol(cfg), cfg["data"]["server_time"])
-    df = source.fetch_range(args.tf, _utc(args.start), pd.Timestamp.now(tz="UTC"), cfg["data"]["fetch_chunk_bars"])
-    out = Path(cfg["data"]["cache_dir"]) / f"{cfg['symbol']}_{args.tf}_long.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    df.drop(columns="close_time").to_csv(out, index=False)
-    save_spec(spec_path(out.parent, cfg["symbol"]), source.symbol_spec())  # thông số hợp đồng thật cho backtest
+    cache = Path(cfg["data"]["cache_dir"])
+    out = long_path(cache, cfg["symbol"], args.tf)
+    df = save_long(source, out, spec_path(cache, cfg["symbol"]), args.tf, _utc(start), pd.Timestamp.now(tz="UTC"),
+                   cfg["data"]["fetch_chunk_bars"])
     print(f"{args.tf}: {len(df)} nến, {df['time'].iat[0]} → {df['time'].iat[-1]} → {out}")
     return 0
 
 
-def cmd_mt5_check(cfg: dict, args) -> int:
-    """Kiểm tra MT5 của máy này: đã đăng nhập, loại tài khoản, tên symbol vàng ở broker (khác thì ghi config.local.yaml)."""
-    from core.config import save_local
-    from core.mt5_client import broker_symbol, find_symbol, initialize, tradable_symbols
+def cmd_doctor(_cfg: dict, args) -> int:
+    """Kiểm tra máy chạy bot (MT5, tài khoản, symbol, lịch sử, web + bot); --fix sửa được gì thì sửa luôn."""
+    from ops.doctor import run
 
-    try:
-        mt5 = initialize(cfg)
-    except ConnectionError as exc:
-        print(f"{exc} — mở MT5, đăng nhập tài khoản rồi chạy lại.")
-        return 1
-    account, names = mt5.account_info(), tradable_symbols(mt5)
-    demo = account is not None and account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO
-    mt5.shutdown()
-    if account is None:
-        print("MT5 chưa đăng nhập tài khoản nào — đăng nhập rồi chạy lại.")
-        return 1
-    print(f"Tài khoản {account.login} @ {account.server}: {'DEMO' if demo else 'TÀI KHOẢN THẬT — bot vào lệnh bằng tiền thật'}")
-    current = broker_symbol(cfg)
-    symbol = current if current in names else find_symbol(names, cfg["mt5"]["symbol_aliases"])
-    if symbol is None:
-        print(f"Không thấy symbol vàng ({', '.join(cfg['mt5']['symbol_aliases'])}) trong {len(names)} symbol giao dịch được"
-              " — ghi tên đúng vào mt5.symbol của config.local.yaml.")
-        return 1
-    if symbol != current:
-        print(f"Symbol vàng ở broker: {symbol} → đã ghi vào {save_local(args.config, {'mt5': {'symbol': symbol}}).name}")
-    else:
-        print(f"Symbol vàng: {symbol}")
-    if not demo and cfg["account"]["require_demo"]:
-        print("account.require_demo: true — bot chỉ chạy tài khoản DEMO: đăng nhập tài khoản demo rồi chạy lại.")
-        return 1
-    return 0
+    return run(ROOT, Path(args.config).resolve(), args.fix)
 
 
 def cmd_start_bots(cfg: dict, args) -> int:
@@ -375,10 +352,12 @@ def build_parser() -> argparse.ArgumentParser:
     pp.set_defaults(func=cmd_playbook)
     hp = sub.add_parser("history", help="tải lịch sử dài một khung từ MT5 vào cache (cho bot ONE)")
     hp.add_argument("--tf", default="M15")
-    hp.add_argument("--from", dest="start", default="2015-01-01")
+    hp.add_argument("--from", dest="start", help="mặc định data.long_history_from")
     hp.set_defaults(func=cmd_history)
-    mp = sub.add_parser("mt5-check", help="kiểm tra MT5 máy này: loại tài khoản, tên symbol vàng (ghi config.local.yaml)")
-    mp.set_defaults(func=cmd_mt5_check)
+    dp = sub.add_parser("doctor", help="kiểm tra máy chạy bot: MT5, tài khoản, symbol, lịch sử, web + bot")
+    dp.add_argument("--fix", action="store_true",
+                    help="ghi tên symbol vào config.local.yaml, tải lịch sử thiếu/cũ, dừng web + bot cũ để bật lại")
+    dp.set_defaults(func=cmd_doctor)
     sp = sub.add_parser("start-bots", help="khởi động nền các bot ONE trong config (bỏ qua bot đang chạy)")
     sp.add_argument("--names", help="vd swing,day (mặc định: tất cả)")
     sp.set_defaults(func=cmd_start_bots)

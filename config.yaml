@@ -9,7 +9,7 @@ mt5:
   server: null
   password_env: MT5_PASSWORD  # tên biến môi trường chứa mật khẩu (không ghi mật khẩu vào file)
   symbol: null              # tên symbol vàng ở broker nếu khác `symbol` (vd GOLD ở XM); null = dùng `symbol`.
-                            # Đặt riêng từng máy trong config.local.yaml (`python main.py mt5-check` tự dò + ghi)
+                            # Đặt riêng từng máy trong config.local.yaml (setup.bat / `main.py doctor --fix` tự dò + ghi)
   symbol_aliases: [XAUUSD, GOLD]  # tên vàng hay gặp, dò theo thứ tự: khớp đúng trước, rồi kèm hậu tố (XAUUSDm, GOLD#)
   magic: 20261123
   deviation_points: 30
@@ -23,6 +23,8 @@ data:
   cache_dir: cache
   history_bars: { W1: 300, D1: 600, H4: 1500, H1: 2000, M15: 2000, M5: 1500 }  # số nến nạp để tính chỉ báo (warm-up)
   window_bars:  { D1: 300, H4: 300, H1: 400, M15: 400, M5: 200 }     # số nến đưa vào bộ phát hiện cấu trúc
+  long_history_from: { M15: "2015-01-01", D1: "2004-01-01" }  # lịch sử dài cho bot ONE (`history`, `doctor --fix`);
+                            # D1 dài cho bộ lọc vĩ mô (playbook/macro.py). MT5 cắt theo Max bars in chart
   fetch_chunk_bars: 20000   # số nến mỗi lần xin MT5 khi tải lịch sử (MT5 từ chối yêu cầu quá lớn)
 
 structure:
@@ -460,6 +462,7 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
   cache_file: cache/XAUUSD_M15_long.csv   # lịch sử ban đầu (bổ sung nến mới từ MT5 mỗi chu kỳ)
   fetch_bars: 2000
   history_days: 1100        # lịch sử để trade nháp (kinh nghiệm cho lớp học)
+  d1_long_max_age_days: 7   # doctor: cache D1_long (bộ lọc vĩ mô, bot không tự cập nhật) cũ hơn → tải lại
   signal_days: 400          # cửa sổ tính tín hiệu, xu hướng EMA200 H4, đỉnh/đáy dời SL
   experience_refresh_hours: 24
   poll_delay_seconds: 5

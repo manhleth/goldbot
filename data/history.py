@@ -28,6 +28,21 @@ def spec_path(cache_dir: Path, symbol: str) -> Path:
     return cache_dir / f"{symbol}_spec.json"
 
 
+def long_path(cache_dir: Path, symbol: str, tf: str) -> Path:
+    """Lịch sử dài một khung cho bot ONE (lệnh `history`)."""
+    return cache_dir / f"{symbol}_{tf}_long.csv"
+
+
+def save_long(source: MT5Source, path: Path, spec_file: Path, tf: str, start: pd.Timestamp, end: pd.Timestamp,
+              chunk_bars: int) -> pd.DataFrame:
+    """Tải lịch sử dài một khung từ MT5 vào `path` + thông số hợp đồng thật vào `spec_file` (cho backtest)."""
+    df = source.fetch_range(tf, start, end, chunk_bars)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.drop(columns="close_time").to_csv(path, index=False)
+    save_spec(spec_file, source.symbol_spec())
+    return df
+
+
 def warmup_start(start: pd.Timestamp, tf: str, bars: int) -> pd.Timestamp:
     return start - tf_delta(tf) * int(bars * _WEEKEND_FACTOR)
 
