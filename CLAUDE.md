@@ -5,7 +5,9 @@
 **Mục tiêu:** xây bot chạy local, tự phân tích XAUUSD đa khung thời gian, tự vào lệnh trên **tài khoản DEMO**, ghi nhật ký và tính thống kê (tỉ lệ thắng, expectancy, profit factor, drawdown) để kiểm chứng phương pháp.
 
 **Ràng buộc bắt buộc (không được vi phạm):**
-- Chỉ chạy trên tài khoản demo. Khi khởi động, bot PHẢI kiểm tra `account.trade_mode == DEMO`; nếu không phải thì thoát ngay, không đặt lệnh.
+- Tài khoản: từ 2026-12-14 người dùng chốt cho bot chạy **mọi tài khoản đang đăng nhập MT5, kể cả tiền thật**
+  (`account.require_demo: false`). Bật lại `true` → bot kiểm tra `account.trade_mode == DEMO` trước mỗi lệnh, không phải
+  thì thoát (`MT5Broker.ensure_allowed`). Web và log bot ghi rõ "TÀI KHOẢN THẬT" khi không phải demo.
 - Mọi quy tắc vào/ra lệnh là **code xác định (deterministic)**, không dùng LLM để quyết định vào lệnh. LLM chỉ dùng (tùy chọn) để đọc nhật ký và đề xuất chỉnh tham số sau khi có đủ mẫu.
 - Không look-ahead: tại thời điểm t chỉ được dùng nến đã đóng trước t.
 - Mọi tham số nằm trong `config.yaml`, không hard-code trong logic.

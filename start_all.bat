@@ -9,7 +9,7 @@ tasklist /FI "IMAGENAME eq terminal64.exe" | find /I "terminal64.exe" >nul
 if errorlevel 1 (
   echo Mo MT5...
   start "" "%MT5_EXE%"
-  rem cho MT5 dang nhap tai khoan demo va tai du lieu
+  rem cho MT5 dang nhap tai khoan va tai du lieu
   timeout /t 60 /nobreak >nul
 )
 

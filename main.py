@@ -1,7 +1,7 @@
 """Điểm vào duy nhất.
 
     python main.py web                                    # giao diện web local (điều khiển mọi chức năng)
-    python main.py live                                   # chạy live trên tài khoản DEMO
+    python main.py live                                   # chạy live (demo, hoặc thật nếu account.require_demo: false)
     python main.py backtest --from 2023-01-01 --to 2025-12-31 [--refresh]
     python main.py report [--db journal/backtest.db] [--run RUN_ID]
     python main.py download --from 2023-01-01 --to 2025-12-31
@@ -204,22 +204,22 @@ def cmd_history(cfg: dict, args) -> int:
 
 
 def cmd_mt5_check(cfg: dict, args) -> int:
-    """Kiểm tra MT5 của máy này: đã đăng nhập, là DEMO, tên symbol vàng ở broker (khác thì ghi config.local.yaml)."""
+    """Kiểm tra MT5 của máy này: đã đăng nhập, loại tài khoản, tên symbol vàng ở broker (khác thì ghi config.local.yaml)."""
     from core.config import save_local
     from core.mt5_client import broker_symbol, find_symbol, initialize, tradable_symbols
 
     try:
         mt5 = initialize(cfg)
     except ConnectionError as exc:
-        print(f"{exc} — mở MT5 và đăng nhập tài khoản DEMO rồi chạy lại.")
+        print(f"{exc} — mở MT5, đăng nhập tài khoản rồi chạy lại.")
         return 1
     account, names = mt5.account_info(), tradable_symbols(mt5)
     demo = account is not None and account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO
     mt5.shutdown()
     if account is None:
-        print("MT5 chưa đăng nhập tài khoản nào — đăng nhập tài khoản DEMO rồi chạy lại.")
+        print("MT5 chưa đăng nhập tài khoản nào — đăng nhập rồi chạy lại.")
         return 1
-    print(f"Tài khoản {account.login} @ {account.server}: {'DEMO' if demo else 'KHÔNG PHẢI DEMO'}")
+    print(f"Tài khoản {account.login} @ {account.server}: {'DEMO' if demo else 'TÀI KHOẢN THẬT — bot vào lệnh bằng tiền thật'}")
     current = broker_symbol(cfg)
     symbol = current if current in names else find_symbol(names, cfg["mt5"]["symbol_aliases"])
     if symbol is None:
@@ -230,8 +230,8 @@ def cmd_mt5_check(cfg: dict, args) -> int:
         print(f"Symbol vàng ở broker: {symbol} → đã ghi vào {save_local(args.config, {'mt5': {'symbol': symbol}}).name}")
     else:
         print(f"Symbol vàng: {symbol}")
-    if not demo:
-        print("Bot chỉ chạy trên tài khoản DEMO — đăng nhập tài khoản demo trong MT5 rồi chạy lại.")
+    if not demo and cfg["account"]["require_demo"]:
+        print("account.require_demo: true — bot chỉ chạy tài khoản DEMO: đăng nhập tài khoản demo rồi chạy lại.")
         return 1
     return 0
 
@@ -344,7 +344,7 @@ def _render(journal, run_id: str, cfg: dict) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Bot XAUUSD đa khung — chỉ tài khoản DEMO")
+    parser = argparse.ArgumentParser(description="Bot XAUUSD đa khung trên MT5")
     parser.add_argument("--config", default=str(ROOT / "config.yaml"))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("live").set_defaults(func=cmd_live)
@@ -377,12 +377,12 @@ def build_parser() -> argparse.ArgumentParser:
     hp.add_argument("--tf", default="M15")
     hp.add_argument("--from", dest="start", default="2015-01-01")
     hp.set_defaults(func=cmd_history)
-    mp = sub.add_parser("mt5-check", help="kiểm tra MT5 máy này: DEMO? tên symbol vàng (ghi config.local.yaml)")
+    mp = sub.add_parser("mt5-check", help="kiểm tra MT5 máy này: loại tài khoản, tên symbol vàng (ghi config.local.yaml)")
     mp.set_defaults(func=cmd_mt5_check)
     sp = sub.add_parser("start-bots", help="khởi động nền các bot ONE trong config (bỏ qua bot đang chạy)")
     sp.add_argument("--names", help="vd swing,day (mặc định: tất cả)")
     sp.set_defaults(func=cmd_start_bots)
-    bp = sub.add_parser("bot", help="bot phương pháp ONE trên MT5 demo (vd --name swing / --name day)")
+    bp = sub.add_parser("bot", help="bot phương pháp ONE trên MT5 (vd --name swing / --name day)")
     bp.add_argument("--name", required=True)
     bp.add_argument("--dry-run", action="store_true", help="chạy đủ quy trình nhưng không gửi lệnh")
     bp.set_defaults(func=cmd_bot)

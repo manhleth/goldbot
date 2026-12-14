@@ -1,6 +1,6 @@
 @echo off
 rem Cài GoldBot trên máy mới (double-click một lần, chạy lại được nếu lỗi giữa chừng).
-rem Trước khi chạy: MT5 đã cài + mở + đăng nhập tài khoản DEMO, bật Algo Trading, Tools > Options > Charts >
+rem Trước khi chạy: MT5 đã cài + mở + đăng nhập tài khoản (demo hoặc thật), bật Algo Trading, Tools > Options > Charts >
 rem Max bars in chart = Unlimited; đã TẮT bot ở máy cũ (hai máy cùng tài khoản sẽ vào lệnh trùng).
 rem Các bước: Python 3.14 (winget, nếu chưa có) -> .venv + thư viện -> lịch sử M15 + D1 từ MT5 (nếu chưa chép cache/) -> start_all.bat
 cd /d "%~dp0"
@@ -30,7 +30,7 @@ echo [2/4] Cai thu vien...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail
 
-echo [3/4] Kiem tra MT5 (tai khoan DEMO, ten symbol vang cua broker, vd GOLD o XM)...
+echo [3/4] Kiem tra MT5 (loai tai khoan, ten symbol vang cua broker, vd GOLD o XM)...
 ".venv\Scripts\python.exe" main.py mt5-check || goto :fail
 echo [3/4] Lich su gia (bot can M15 dai + D1 dai; chep thu muc cache\ tu may cu thi bo qua buoc nay)...
 if not exist "cache\XAUUSD_M15_long.csv" (
@@ -48,7 +48,7 @@ pause
 exit /b 0
 
 :mt5
-echo Khong lay duoc lich su tu MT5: mo MT5, dang nhap tai khoan DEMO, chay lai setup.bat.
+echo Khong lay duoc lich su tu MT5: mo MT5, dang nhap tai khoan, chay lai setup.bat.
 :fail
 echo CAI DAT CHUA XONG - xem loi o tren.
 pause

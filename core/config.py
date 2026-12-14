@@ -64,8 +64,8 @@ def validate(cfg: dict) -> None:
     missing = [key for key in REQUIRED_SECTIONS if key not in cfg]
     if missing:
         raise ConfigError(f"config thiếu mục: {', '.join(missing)}")
-    if cfg["account"].get("require_demo") is not True:
-        raise ConfigError("account.require_demo phải là true — bot chỉ chạy trên tài khoản demo")
+    if not isinstance(cfg["account"].get("require_demo"), bool):
+        raise ConfigError("account.require_demo phải là true (chỉ demo) hoặc false (cả tài khoản thật)")
     unknown = [tf for tf in timeframes(cfg) if tf not in TF_MINUTES]
     if unknown:
         raise ConfigError(f"khung thời gian không hỗ trợ: {unknown}")

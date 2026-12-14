@@ -1,4 +1,4 @@
-"""Bot live phương pháp ONE trên MT5 DEMO: mỗi bot một tiến trình, magic + journal riêng, chạy song song được.
+"""Bot live phương pháp ONE trên MT5 (demo, hoặc cả tài khoản thật nếu `account.require_demo: false`): mỗi bot một tiến trình, magic + journal riêng, chạy song song được.
 
 Chu kỳ (mỗi khi nến khung gốc đóng):
 1. cập nhật nến khung gốc (cache lịch sử + MT5), bỏ nến khung lớn chưa đóng;
@@ -14,7 +14,7 @@ Chu kỳ (mỗi khi nến khung gốc đóng):
 8. tin mạnh / spread (news/guard.py, `bot_common.news_guard`): tín hiệu gặp cửa sổ tin, thị trường chưa ổn định sau tin
    hoặc spread quá rộng → hoãn (kv `guard_pending`); hết chặn thì vào nếu còn hiệu lực theo đúng quy tắc vào trễ
    (playbook/late_entry.py), lý do `guard_delayed`. Trạng thái chặn + tin kế tiếp → kv `news_guard` cho web.
-Mọi lệnh đi qua MT5Broker._send → kiểm tra tài khoản DEMO trước mỗi lệnh.
+Mọi lệnh đi qua MT5Broker._send → kiểm tra tài khoản (`ensure_allowed`) trước mỗi lệnh.
 """
 from __future__ import annotations
 
@@ -104,14 +104,16 @@ class OneBot:
         mt5 = self._connect(self._cfg)
         conn = self._cfg["mt5"]
         broker = MT5Broker(mt5, broker_symbol(self._cfg), self.bc["magic"], conn["deviation_points"],
-                           self._cfg["data"]["server_time"])
-        broker.ensure_demo()
+                           self._cfg["data"]["server_time"], self._cfg["account"]["require_demo"])
+        broker.ensure_allowed()
         if self._journal.get_kv("live_initial_equity") is None:
             self._journal.set_kv("live_initial_equity", str(broker.equity()))
         self._journal.set_kv("capital_share", str(self._share))
         self._broker, self._source = broker, MT5Source(mt5, broker_symbol(self._cfg), self._cfg["data"]["server_time"])
         self._engine = OneEngine(self._cfg, self._pb, self.bc["method"], self.bc["variant"], broker.symbol_spec())
-        log.info("[%s] Đã kết nối MT5 DEMO, magic %s, phương pháp %s", self.name, self.bc["magic"], self.bc["method"])
+        kind = "DEMO" if broker.is_demo() else "TÀI KHOẢN THẬT (tiền thật)"
+        log.log(logging.INFO if broker.is_demo() else logging.WARNING, "[%s] Đã kết nối MT5 %s, magic %s, phương pháp %s",
+                self.name, kind, self.bc["magic"], self.bc["method"])
         return broker
 
     def _refresh_base(self, now: pd.Timestamp) -> pd.DataFrame:
@@ -183,7 +185,7 @@ class OneBot:
         t = base["close_time"].iat[-1]
         if self._store.last_bar() == t.isoformat():
             return
-        self._broker.ensure_demo()
+        self._broker.ensure_allowed()
         engine = self._engine
         if engine.needs_refresh(now, self.bc["experience_refresh_hours"]):
             full, full_bars = engine.market(base, self.bc["base_tf"], now)
@@ -484,7 +486,7 @@ class OneBot:
         """Kiểm tra lại với dữ liệu + giá mới nhất rồi vào lệnh; trả None nếu đã vào, ngược lại mã lý do."""
         if self._late_rules() is None:
             return "late_disabled"
-        self._ensure().ensure_demo()
+        self._ensure().ensure_allowed()
         data, bars = self._market(now)
         checks = self._late_checks(data, bars, now)
         self._publish_late(checks)

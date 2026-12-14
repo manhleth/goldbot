@@ -46,7 +46,10 @@ def test_resample_m15_to_h1():
     assert (row["open"], row["high"], row["low"], row["close"]) == (1, 3, 0.2, 1.1)
 
 
-def test_config_requires_demo(cfg):
-    cfg["account"]["require_demo"] = False
+def test_config_require_demo_must_be_bool(cfg):
+    for value in (True, False):
+        cfg["account"]["require_demo"] = value
+        validate(cfg)
+    cfg["account"]["require_demo"] = "maybe"
     with pytest.raises(ConfigError):
         validate(cfg)

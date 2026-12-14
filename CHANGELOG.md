@@ -967,3 +967,11 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   setup.bat chạy bước này trước khi tải lịch sử.
 - start_all.bat chạy `start-bots` bằng pythonw (không gắn cửa sổ console): bấm vào cửa sổ (chế độ "Select") hay đóng cửa
   sổ không còn làm treo/dừng việc khởi động bot.
+
+## 2026-12-14 — Cho phép chạy tài khoản thật (người dùng chốt)
+- `account.require_demo: false`: bot chạy trên mọi tài khoản đang đăng nhập MT5, kể cả tiền thật. Trước đây bắt buộc `true`
+  (config lỗi nếu khác). `true` vẫn dùng được: `MT5Broker.ensure_allowed` chặn tài khoản không phải demo trước mỗi lệnh.
+- Log bot ghi "TÀI KHOẢN THẬT (tiền thật)" ở mức WARNING khi kết nối; web hiện "TÀI KHOẢN THẬT #login — tiền thật";
+  `mt5-check` báo loại tài khoản, chỉ dừng khi `require_demo: true` mà tài khoản là thật.
+- Quy tắc vào/ra lệnh không đổi. Kết quả live demo tới lúc này: swing 6 lệnh −4,2R, ngày 5 lệnh −3,2R (dưới 30 lệnh,
+  chưa kết luận được).

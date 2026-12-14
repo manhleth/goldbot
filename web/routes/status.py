@@ -45,6 +45,7 @@ def status(state: AppState = Depends(get_state)) -> dict:
     account, quote = state.gateway.account(), state.gateway.quote()  # thử kết nối trước khi đọc trạng thái lỗi
     return {
         "symbol": broker_symbol(state.cfg),
+        "require_demo": state.cfg["account"]["require_demo"],
         "mt5": {"connected": state.gateway.connected, "error": state.gateway.error, "account": account,
                 "quote": quote},
         "bot": {"running": state.bot.is_running(), "heartbeat": heartbeat},

@@ -52,7 +52,8 @@ export function TopBar() {
       <Tooltip label={status?.mt5.error ?? (acc ? `${acc.server} · đòn bẩy 1:${acc.leverage} · ${acc.hedging ? "hedging" : "netting"}` : "")}
         disabled={!status}>
         <Badge variant="light" color={acc ? (acc.demo ? "teal" : "red") : "red"} radius="sm">
-          {acc ? (acc.demo ? `DEMO #${acc.login}` : "TÀI KHOẢN THẬT — bot từ chối") : "MT5 offline"}
+          {acc ? (acc.demo ? `DEMO #${acc.login}`
+            : `TÀI KHOẢN THẬT #${acc.login}${status?.require_demo ? " — bot từ chối" : " — tiền thật"}`) : "MT5 offline"}
         </Badge>
       </Tooltip>
       <Tooltip label="Bật = mọi bot ngừng mở lệnh mới (lệnh đang mở vẫn được quản lý)">

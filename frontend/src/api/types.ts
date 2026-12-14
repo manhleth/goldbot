@@ -39,6 +39,8 @@ export interface Timeframes { bias: string[]; setup: string; trigger: string }
 
 export interface Status {
   symbol: string;
+  /** account.require_demo: true = bot từ chối tài khoản thật. */
+  require_demo: boolean;
   mt5: { connected: boolean; error: string | null; account: Account | null; quote: Quote | null };
   bot: { running: boolean; heartbeat: string | null };
   bots: BotStatus[];

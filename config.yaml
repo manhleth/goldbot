@@ -1,6 +1,7 @@
 symbol: "XAUUSD"            # tên chuẩn cho cache/journal; tên ở broker khác (GOLD, XAUUSDm) thì đặt mt5.symbol
 account:
-  require_demo: true        # bắt buộc true — bot thoát nếu tài khoản không phải demo
+  require_demo: false       # true = bot thoát nếu tài khoản không phải demo; false = chạy mọi tài khoản đang đăng nhập MT5
+                            # (kể cả tiền thật — người dùng chốt 2026-12-14)
 
 mt5:
   path: null                # đường dẫn terminal64.exe; null = terminal đang mở/mặc định

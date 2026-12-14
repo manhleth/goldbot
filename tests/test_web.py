@@ -64,7 +64,7 @@ def test_kill_switch_and_news_import(client):
 def test_config_validation_keeps_file(client):
     c, path = client
     before = Path(path).read_text(encoding="utf-8")
-    bad = before.replace("require_demo: true", "require_demo: false")
+    bad = before.replace("require_demo: false", "require_demo: maybe")
     assert c.put("/api/config", json={"text": bad}).status_code == 400
     assert Path(path).read_text(encoding="utf-8") == before
 

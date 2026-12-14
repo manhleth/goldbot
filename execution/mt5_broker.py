@@ -1,4 +1,4 @@
-"""Gửi lệnh / quản lý vị thế qua MT5. Mọi lệnh đều kiểm tra lại tài khoản demo trước khi gửi."""
+"""Gửi lệnh / quản lý vị thế qua MT5. `require_demo` = mọi lệnh kiểm tra lại tài khoản demo trước khi gửi."""
 from __future__ import annotations
 
 import logging
@@ -31,8 +31,10 @@ class ClosedResult:
 
 
 class MT5Broker:
-    def __init__(self, mt5: Any, symbol: str, magic: int, deviation: int, server_time) -> None:
+    def __init__(self, mt5: Any, symbol: str, magic: int, deviation: int, server_time,
+                 require_demo: bool = True) -> None:
         self._mt5 = mt5
+        self._require_demo = require_demo
         self._symbol = symbol
         self._magic = magic
         self._deviation = deviation
@@ -49,9 +51,13 @@ class MT5Broker:
             raise BrokerError(f"Không đọc được account_info: {self._mt5.last_error()}")
         return info
 
-    def ensure_demo(self) -> None:
-        if self._account().trade_mode != self._mt5.ACCOUNT_TRADE_MODE_DEMO:
-            raise DemoAccountRequired("Tài khoản MT5 KHÔNG phải demo — bot dừng, không đặt lệnh.")
+    def is_demo(self) -> bool:
+        return self._account().trade_mode == self._mt5.ACCOUNT_TRADE_MODE_DEMO
+
+    def ensure_allowed(self) -> None:
+        """Chặn tài khoản thật khi config bắt chạy demo (`account.require_demo`)."""
+        if self._require_demo and not self.is_demo():
+            raise DemoAccountRequired("Tài khoản MT5 KHÔNG phải demo (account.require_demo: true) — bot dừng, không đặt lệnh.")
 
     def supports_hedging(self) -> bool:
         return self._account().margin_mode == self._mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
@@ -94,7 +100,7 @@ class MT5Broker:
         return {p.ticket: p for p in found if p.magic == self._magic}
 
     def _send(self, request: dict) -> Any:
-        self.ensure_demo()
+        self.ensure_allowed()
         result = self._mt5.order_send(request)
         if result is None or result.retcode != self._mt5.TRADE_RETCODE_DONE:
             detail = self._mt5.last_error() if result is None else f"{result.retcode} {result.comment}"

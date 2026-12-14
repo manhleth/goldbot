@@ -66,12 +66,13 @@ class LiveTrader:
             return self._broker
         mt5 = self._connect(self._cfg)
         conn, data = self._cfg["mt5"], self._cfg["data"]
-        broker = MT5Broker(mt5, broker_symbol(self._cfg), conn["magic"], conn["deviation_points"], data["server_time"])
-        broker.ensure_demo()
+        broker = MT5Broker(mt5, broker_symbol(self._cfg), conn["magic"], conn["deviation_points"], data["server_time"],
+                           self._cfg["account"]["require_demo"])
+        broker.ensure_allowed()
         if self._journal.get_kv("live_initial_equity") is None:
             self._journal.set_kv("live_initial_equity", str(broker.equity()))
         self._broker, self._source = broker, MT5Source(mt5, broker_symbol(self._cfg), data["server_time"])
-        log.info("Đã kết nối MT5 (demo). Hedging: %s", broker.supports_hedging())
+        log.info("Đã kết nối MT5 (%s). Hedging: %s", "demo" if broker.is_demo() else "TÀI KHOẢN THẬT", broker.supports_hedging())
         return broker
 
     def _drop_connection(self) -> None:
@@ -117,7 +118,7 @@ class LiveTrader:
         t = frames[self._trigger_tf]["close_time"].iat[-1]
         if self._store.last_bar() == t.isoformat():
             return
-        self._broker.ensure_demo()
+        self._broker.ensure_allowed()
         self._sync(frames)
         self._manage(frames, t)
         self._sync(frames)
