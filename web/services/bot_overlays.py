@@ -139,7 +139,7 @@ def line_rules(tls: dict, ov: dict) -> LineRules:
     """Luật trendline của bot (`tl_scales.rules`) + ghi đè khi vẽ (`web.bot_overlays.trendline_rules`)."""
     r = {**tls["rules"], **(ov.get("trendline_rules") or {})}
     return LineRules(r["min_touches"], r["touch_tol_atr"], r.get("channel_min_touches", 99), r["max_pivots"],
-                     r.get("any_slope", True), r.get("max_slope_atr"))
+                     r.get("any_slope", True), r.get("max_slope_atr"), r.get("anchor"))
 
 
 def line_candidates(df: pd.DataFrame, tf: str, tls: dict, ov: dict, rules: LineRules) -> list[dict]:

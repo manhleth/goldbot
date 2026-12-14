@@ -13,6 +13,9 @@ Chọn cạnh (`edge_pick`): newest = đường có điểm neo thứ hai mới 
 phá xuống); phá cùng chiều dốc thường là cú tăng tốc cuối nhịp, dễ bị quét ngược.
 `edge_pick` dạng danh sách (vd [{pick: touches, pierce_atr: 1.0}, newest]): quét theo từng cách rồi gộp; cùng nến
 cùng chiều thì giữ tín hiệu của cách đứng trước.
+`anchor` (tuỳ chọn, playbook.indicators.anchor_candles): nến râu dài / thân quá bé không làm điểm neo của cạnh, râu của
+chúng không làm hỏng cạnh (vẫn đếm điểm chạm nếu sát cạnh). `neck_anchor`: lọc như vậy chỉ cho neckline (cạnh đơn),
+cạnh mẫu hình hai cạnh giữ theo `anchor`.
 """
 from __future__ import annotations
 
@@ -59,13 +62,25 @@ class Bars:
     highs: list[int]  # vị trí swing high đã xác nhận (theo thứ tự)
     lows: list[int]
     confirm: int      # số nến phải để xác nhận swing
+    good_high: np.ndarray | None = None  # nến được làm điểm neo cạnh trên / dưới (None = mọi swing)
+    good_low: np.ndarray | None = None
 
 
-def _bars(df: pd.DataFrame, swing: int, atr_period: int) -> Bars:
+def _bars(df: pd.DataFrame, swing: int, atr_period: int, anchor: dict | None = None) -> Bars:
     is_high, is_low = ind.fractal_swings(df, swing, swing)
+    good = ind.anchor_candles(df, anchor) or (None, None)
     return Bars(*(df[c].to_numpy(float) for c in ("open", "high", "low", "close")),
                 ind.atr(df, atr_period).to_numpy(float), list(np.flatnonzero(is_high)), list(np.flatnonzero(is_low)),
-                swing)
+                swing, *good)
+
+
+def _neck_bars(df: pd.DataFrame, bars: Bars, p: dict) -> Bars:
+    """Nến cho neckline: `neck_anchor` lọc điểm neo riêng cho cạnh đơn; không có thì dùng chung `bars`."""
+    cfg = p.get("neck_anchor")
+    if not cfg:
+        return bars
+    good_high, good_low = ind.anchor_candles(df, cfg)
+    return dataclasses.replace(bars, good_high=good_high, good_low=good_low)
 
 
 def _recent(pivots: list[int], last: int, confirm: int, window: int, limit: int) -> list[int]:
@@ -84,14 +99,16 @@ def _edge(bars: Bars, side: int, last: int, p: dict, tol: float, break_tol: floa
     pts = _recent(bars.highs if side == UPPER else bars.lows, last, bars.confirm, p["window_bars"], p["max_pivots"])
     pierce = tol * p.get("pierce_atr", p["zone_atr"]) / p["zone_atr"]
     pick = PICK.get(p.get("edge_pick", "newest"))
+    good = bars.good_high if side == UPPER else bars.good_low
+    anchors = pts if good is None else [q for q in pts if good[q]]
     best: Edge | None = None
-    for j in range(len(pts) - 1, 0, -1):
-        b = pts[j]
-        for a in pts[:j]:
+    for j in range(len(anchors) - 1, 0, -1):
+        b = anchors[j]
+        for a in anchors[:j]:
             line = Edge(a, prices[a], b, prices[b], 0)
             on = [q for q in pts if q >= a]
             gap = (np.array([prices[q] - line.value(q) for q in on])) * side  # >0: vượt ra ngoài cạnh
-            if (gap > pierce).any():
+            if ((gap > pierce) if good is None else (gap > pierce) & good[on]).any():
                 continue
             seg = np.arange(a, last + 1)
             if ((bars.c[seg] - (line.p1 + line.slope * (seg - a))) * side > break_tol).any():
@@ -155,7 +172,8 @@ class Signal:
 
 def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
     """Quét các nến từ vị trí `start` (live chỉ cần quét nến mới; mẫu hình đã bị phá tự mất vì cạnh không còn hợp lệ)."""
-    bars = _bars(df, swing, p["atr"])
+    bars = _bars(df, swing, p["atr"], p.get("anchor"))
+    neck_bars = _neck_bars(df, bars, p)
     out: list[Signal] = []
     seen: set[tuple] = set()
     for k in range(max(1, start), len(df)):
@@ -198,6 +216,9 @@ def scan(df: pd.DataFrame, p: dict, swing: int, start: int = 1) -> list[Signal]:
                                               f"{shape} {span} nến, cao {height:.2f}, chạm {upper.touches}/{lower.touches}",
                                               (upper, lower), shape=shape))
                 continue
+        if neck_bars is not bars:
+            upper = _edge(neck_bars, UPPER, k - 1, p, tol, brk, p["min_touches"])
+            lower = _edge(neck_bars, LOWER, k - 1, p, tol, brk, p["min_touches"])
         for side, edge in ((UPPER, upper), (LOWER, lower)):
             neck = edge if edge is not None and edge.touches >= p["neck_touches"] else None
             if neck is None:
@@ -273,7 +294,8 @@ def pending(df: pd.DataFrame, p: dict, swing: int) -> list[Pending]:
     nến cuối đã đóng."""
     if len(df) < 2:
         return []
-    bars = _bars(df, swing, p["atr"])
+    bars = _bars(df, swing, p["atr"], p.get("anchor"))
+    neck_bars = _neck_bars(df, bars, p)
     last, k = len(df) - 1, len(df)
     a = bars.atr[last]
     if not np.isfinite(a):
@@ -299,6 +321,9 @@ def pending(df: pd.DataFrame, p: dict, swing: int) -> list[Pending]:
                         found.append((d, kind, v, v + d * (pole_len if kind == "flag" else height), start, detail,
                                       (upper, lower), shape, height))
         if not two_edge:  # như scan: neckline chỉ xét khi không có mẫu hình hai cạnh hợp lệ
+            if neck_bars is not bars:
+                upper = _edge(neck_bars, UPPER, last, q, tol, brk, q["min_touches"])
+                lower = _edge(neck_bars, LOWER, last, q, tol, brk, q["min_touches"])
             for side, edge in ((UPPER, upper), (LOWER, lower)):
                 if edge is None or edge.touches < q["neck_touches"]:
                     continue

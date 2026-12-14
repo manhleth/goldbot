@@ -45,7 +45,8 @@ def _trend(series: TrendlineSeries) -> np.ndarray:
 
 
 def line_rules(p: dict) -> LineRules:
-    return LineRules(p["min_touches"], p["touch_tol_atr"], p["channel_min_touches"], p["max_pivots"])
+    return LineRules(p["min_touches"], p["touch_tol_atr"], p["channel_min_touches"], p["max_pivots"],
+                     anchor=p.get("anchor"))
 
 
 def _project(data: MarketData, p: dict) -> Projected:

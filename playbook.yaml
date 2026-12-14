@@ -312,7 +312,7 @@ methods:
       room: { min_r: 0.5 }   # bỏ lệnh nếu vùng cản phía trước gần hơn 0.5 × khoảng SL
       break_bonus: null
       take_partial: null
-    patterns:                # mẫu hình H2 + H4 (người dùng chốt 2026-11-25; H1 thêm vào DD 71% → bỏ)
+    patterns: &swpat         # mẫu hình H2 + H4 (người dùng chốt 2026-11-25; H1 thêm vào DD 71% → bỏ)
       <<: *pat
       timeframes: [H2, H4]
       swing: { H2: 3, H4: 3 }
@@ -609,6 +609,11 @@ methods:
     title: "SWING + sóng D1 suất riêng · TP vùng kế tiếp + Ichimoku H4"
     triggers: [patterns, tl_bounce, reversal, ichimoku]   # + Ichimoku H4 nhóm riêng (người dùng chốt 2026-12-09)
     group_limits: { reversal: 1, ichimoku: 1 }
+    # Điểm neo (người dùng chốt 2026-12-14, CHANGELOG sel_swing): bật trendline + neckline không neo vào nến râu phía neo
+    # > 50 % biên độ hoặc thân < 25 %; cạnh cờ / tam giác / kênh giữ nguyên. Không đạt tiêu chí định trước (DD 36.4R vs
+    # 30.1R, thêm 1 năm lỗ; bot ngày kém) — người dùng chấp nhận vì tự điều chỉnh xu hướng bằng tay sớm hơn bot.
+    patterns: { <<: *swpat, neck_anchor: &anchor_std { max_wick: 0.5, min_body: 0.25 } }
+    tl_bounce: { <<: *tlb, anchor: *anchor_std }
     separate_groups: [reversal, ichimoku]
     reversal: *wave   # nén + đi ngang sát S/R (không mô hình giá)
     ichimoku:         # playbook/ichimoku.py — docs/reports/active-trading-backtest.md (T6, ONE-MT swing)

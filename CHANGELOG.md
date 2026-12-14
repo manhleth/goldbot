@@ -905,3 +905,35 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   EQH/EQL chưa bị lấy gần giá nhất mỗi phía, 2 lần quét đỉnh/đáy cấu trúc lớn gần nhất, Breaker (từ OB cấu trúc lớn) gần
   giá nhất mỗi phía, đỉnh/đáy phiên Á chỉ trên M5/M15/H1.
 
+
+## 2026-12-14 — Điểm neo trendline / kênh: bỏ nến râu dài, thân quá bé (lớp vẽ bật; phương pháp KHÔNG đổi)
+- Người dùng: kênh và trendline hạn chế râu dài, thân nến quá bé → chọn "bỏ điểm neo xấu", thử cả trong phương pháp.
+  `playbook.indicators.anchor_candles(df, {max_wick, min_body})`: nến làm điểm neo đỉnh cần râu trên ≤ `max_wick` × biên
+  độ (đáy: râu dưới) và thân ≥ `min_body` × biên độ. Nến bị loại không làm điểm neo, râu của nó cũng không làm gãy đường
+  (vẫn đếm là chạm). Tham số `anchor` (mặc định không có = như cũ) ở `trendlines.LineRules`, `patterns` (cạnh mẫu hình /
+  kênh), `tl_bounce`, `reversal.squeeze.line`.
+- Backtest $100 (`research/experiments.py` anc_*, `run/anc/`, `run/anc2025/`), tiêu chí định trước như bộ hợp lưu:
+  | Thí nghiệm | Lệnh | E | Tổng R | DD R | Năm lỗ | Nửa 1/2 | $100 → | Từ 2025: R, DD, $100 → |
+  |---|---|---|---|---|---|---|---|---|
+  | base_swing | 766 | +0.56 | +429.9 | 30.1 | 2 | +0.35/+0.71 | $227,874 | +250.6, 10.5, $512,320 |
+  | anc_swing (râu ≤ 50 %, thân ≥ 25 %) | 575 | +0.70 | +399.5 | 29.3 | 3 | +0.69/+0.70 | $1,139,423 | +230.2, 6.3, $456,535 |
+  | anc_swing_loose (60 % / 15 %) | 624 | +0.47 | +292.6 | 36.6 | 5 | +0.25/+0.63 | $22,021 | +228.2, 8.3, $268,358 |
+  | base_day | 465 | +0.45 | +209.9 | 26.9 | 3 | +0.30/+0.56 | $28,509 | +114.8, 12.5, $5,997 |
+  | anc_day | 165 | +0.17 | +27.6 | 37.2 | 5 | −0.65/+0.48 | $115 | +41.1, 13.1, $414 |
+  | anc_day_loose | 284 | +0.06 | +16.2 | 66.0 | 8 | −0.45/+0.26 | $45 | +47.9, 17.5, $436 |
+  Không cấu hình nào đạt (swing chuẩn: E cao hơn, DD thấp hơn nhưng tổng R −7 % và thêm 1 năm lỗ; bot ngày mất phần lớn
+  lệnh và lãi) → `playbook.yaml` không đổi, bot live không đổi.
+- Lớp vẽ (chỉ hiển thị): bật `anchor: {max_wick: 0.5, min_body: 0.25}` ở `web.bot_overlays.trendline_rules` và
+  `channels.patterns`.
+- Thử thêm (người dùng): điểm neo chỉ cho bật trendline + neckline (`patterns.neck_anchor` mới — chỉ cạnh đơn; cạnh cờ /
+  tam giác / kênh giữ nguyên), experiments sel_*, `run/sel/`. Lựa chọn rút từ kết quả anc_swing nên bot ngày (H1) làm mẫu
+  kiểm tra.
+  | Thí nghiệm | Lệnh | E | Tổng R | DD R | Năm lỗ | Nửa 1/2 | $100 → | Từ 2025: R, DD, $100 → |
+  |---|---|---|---|---|---|---|---|---|
+  | sel_swing | 690 | +0.62 | +430.3 | 36.4 | 3 | +0.46/+0.75 | $265,680 | +287.9, 10.9, $1,004,941 |
+  | sel_day | 363 | +0.27 | +99.1 | 43.5 | 6 | −0.14/+0.54 | $1,395 | +98.4, 14.1, $3,364 |
+  Swing không đạt (tổng R ngang gốc nhưng DD 36.4R > 1.1 × 30.1R, thêm 1 năm lỗ); bot ngày kém hẳn (bật trendline H1
+  132.4R → 23.7R). Lọc chỉ giúp bật trendline H4 (+53.5R, 49 lệnh), làm hại H2 (−54.4R) và H1 (−108.7R) → không áp dụng.
+- **Áp dụng cho bot swing live** (người dùng quyết định dù không đạt tiêu chí: tự điều chỉnh xu hướng bằng tay sớm hơn bot):
+  `one_swing_wave_tp` thêm `patterns.neck_anchor` + `tl_bounce.anchor` = {max_wick 0.5, min_body 0.25}. Bot ngày và các
+  cấu hình so sánh không đổi. Theo dõi: bật trendline H2 mất phần lớn lệnh (129 → 36 trong backtest).

@@ -49,7 +49,7 @@ class Scanner:
 
     def __init__(self, df: pd.DataFrame, cfg: dict, swing: int, atr_period: int) -> None:
         lc = cfg["line"]
-        rules = LineRules(lc["min_touches"], lc["touch_tol_atr"], 99, lc["max_pivots"])
+        rules = LineRules(lc["min_touches"], lc["touch_tol_atr"], 99, lc["max_pivots"], anchor=lc.get("anchor"))
         self.df = df
         self.cfg = cfg
         self.series = build(df, swing, rules, lc.get("break_atr", 0.2), atr_period)

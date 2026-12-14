@@ -327,6 +327,10 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   chứng minh hơn ngẫu nhiên; lọc theo số chạm + thử thì không.
   Thử trong phương pháp (`important` của sổ vùng `sr_zones.build_book`, mặc định tắt; mục 5 báo cáo): làm bot kém đi →
   bot vẫn dùng mọi vùng, vùng lớp vẽ ẩn đi vẫn có ích làm vùng cản.
+- Điểm neo trendline / kênh (2026-12-14, `playbook.indicators.anchor_candles`, tham số `anchor`): nến râu phía neo > 50 %
+  biên độ hoặc thân < 25 % không làm điểm neo, râu của nó không làm gãy đường. Bật ở lớp vẽ (`trendline_rules`,
+  `channels.patterns`); thử trong phương pháp (anc_*) không đạt. Bot swing live (từ 2026-12-14, người dùng chốt dù không
+  đạt tiêu chí) lọc riêng bật trendline + neckline (`tl_bounce.anchor`, `patterns.neck_anchor`); bot ngày không lọc.
 - Nút "SMC" trên chart (2026-12-14, `web/services/smc.py`, `GET /api/smc`, `web.smc`): BOS/CHoCH lớn + nhỏ, đỉnh/đáy
   mạnh–yếu, Premium/Discount/OTE, EQH/EQL, quét thanh khoản, Breaker, PDH/PDL/PWH/PWL, phiên Á. CHỈ HIỂN THỊ — người dùng
   không muốn áp vào phương pháp.

@@ -40,6 +40,23 @@ def pivots(day: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"p": p, "r1": 2 * p - l, "s1": 2 * p - h, "r2": p + (h - l), "s2": p - (h - l)})
 
 
+def anchor_candles(df: pd.DataFrame, cfg: dict | None) -> tuple[np.ndarray, np.ndarray] | None:
+    """Nến được làm điểm neo trendline / cạnh kênh (đỉnh, đáy); None = không lọc (`cfg` rỗng).
+
+    Nến xấu (người dùng 2026-12-14: hạn chế râu dài, thân quá bé): thân < `min_body` × biên độ nến (doji, con xoay) hoặc
+    râu phía điểm neo (râu trên với đỉnh, râu dưới với đáy) > `max_wick` × biên độ nến (pin bar, râu quét).
+    """
+    if not cfg:
+        return None
+    o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
+    rng = h - l
+    body_ok = np.abs(c - o) >= cfg["min_body"] * rng
+    top, bottom = np.maximum(o, c), np.minimum(o, c)
+    valid = rng > 0
+    return (valid & body_ok & (h - top <= cfg["max_wick"] * rng),
+            valid & body_ok & (bottom - l <= cfg["max_wick"] * rng))
+
+
 def fractal_swings(df: pd.DataFrame, left: int, right: int) -> tuple[np.ndarray, np.ndarray]:
     """Mảng bool: nến là swing high / swing low (cao/thấp hơn hẳn `left` nến trái và `right` nến phải).
 

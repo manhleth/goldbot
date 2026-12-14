@@ -272,3 +272,48 @@ for tag, bot in (("swing", SWING), ("day", DAY)):
         f"imp_{tag}_depart": {"method": bot, "title": f"{tag}: chỉ vùng S/R bật ≥ 2 ATR lúc hình thành",
                               "overrides": _important(bot, {**IMPORTANT, "away_bars": 0})},
     })
+
+# ---- Điểm neo trendline / kênh: bỏ nến râu dài, thân quá bé (người dùng 2026-12-14, playbook.indicators.anchor_candles) ----
+# Định trước khi chạy: cùng tiêu chí trên. Áp cho mọi đường bot dùng vào lệnh: cạnh mẫu hình (`patterns`: cờ, tam giác,
+# kênh, neckline), bật trendline (`tl_bounce`), swing thêm trendline nén vào vùng (`reversal.squeeze.line`).
+# Hai mức: chuẩn (râu phía điểm neo ≤ 50 % biên độ, thân ≥ 25 %) và nới (râu ≤ 60 %, thân ≥ 15 %).
+ANCHOR = {"max_wick": 0.5, "min_body": 0.25}
+ANCHOR_LOOSE = {"max_wick": 0.6, "min_body": 0.15}
+
+
+def _anchor(bot: str, cfg: dict) -> dict:
+    out = {"patterns": {"anchor": cfg}, "tl_bounce": {"anchor": cfg}}
+    if bot == SWING:
+        out["reversal"] = {"squeeze": {"line": {"anchor": cfg}}}
+    return out
+
+
+for tag, bot in (("swing", SWING), ("day", DAY)):
+    EXPERIMENTS.update({
+        f"anc_{tag}": {"method": bot, "title": f"{tag}: điểm neo bỏ nến râu > 50 % / thân < 25 %",
+                       "overrides": _anchor(bot, ANCHOR)},
+        f"anc_{tag}_loose": {"method": bot, "title": f"{tag}: điểm neo bỏ nến râu > 60 % / thân < 15 %",
+                             "overrides": _anchor(bot, ANCHOR_LOOSE)},
+    })
+
+# ---- Rủi ro swing 5 % phần vốn bot (người dùng 2026-12-14, chỉ xem backtest; bot live giữ 10 %) ----
+EXPERIMENTS.update({
+    "base_swing_r5": {"method": SWING, "title": "swing: rủi ro 5 %/lệnh", "overrides": {"risk_pct": 5.0}},
+    "anc_swing_r5": {"method": SWING, "title": "swing: điểm neo chuẩn + rủi ro 5 %/lệnh",
+                     "overrides": {**_anchor(SWING, ANCHOR), "risk_pct": 5.0}},
+})
+
+# ---- Điểm neo chỉ cho bật trendline + neckline (người dùng 2026-12-14) ----
+# Lựa chọn này rút ra từ chính kết quả anc_swing (tl_bounce@H4 +58R, neckline +51R; cờ/tam giác mất) → swing KHÔNG phải
+# mẫu ngoài. Kiểm tra định trước: (1) cùng tiêu chí trên cho swing; (2) bot ngày (H1, không dùng khi chọn) làm mẫu kiểm
+# tra — chỉ tin nếu bot ngày cũng đạt; (3) E > 0 và lợi thế giữ ở cả hai nửa.
+def _anchor_sel(cfg: dict) -> dict:
+    return {"tl_bounce": {"anchor": cfg}, "patterns": {"neck_anchor": cfg}}
+
+
+EXPERIMENTS.update({
+    "sel_swing": {"method": SWING, "title": "swing: điểm neo chỉ cho bật trendline + neckline",
+                  "overrides": _anchor_sel(ANCHOR)},
+    "sel_day": {"method": DAY, "title": "day: điểm neo chỉ cho bật trendline + neckline",
+                "overrides": _anchor_sel(ANCHOR)},
+})

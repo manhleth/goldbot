@@ -5,6 +5,8 @@ Trendline tăng (BUY) đi qua đáy swing mới nhất và một đáy cũ hơn 
 - không đáy swing nào thủng đường quá dung sai và không nến nào đóng cửa dưới đường cho tới lúc xác nhận.
 Kênh giá: đường song song qua đỉnh swing xa nhất phía trên; hợp lệ khi có ≥ `channel_min_touches` đỉnh chạm (dung sai như trên).
 `max_slope_atr` (tuỳ chọn): bỏ đường dốc hơn N × ATR mỗi nến (đường càng dốc càng dễ gãy).
+`anchor` (tuỳ chọn, playbook.indicators.anchor_candles): nến râu dài / thân quá bé không được làm hai điểm neo của đường
+và râu của chúng không làm hỏng đường (vẫn được đếm là điểm chạm nếu nằm sát đường); đóng cửa vẫn kiểm tra như cũ.
 Đường hiệu lực tới khi có nến đóng cửa phá qua quá `break_atr` × ATR hoặc bị đường mới thay. Trendline giảm đối xứng.
 """
 from __future__ import annotations
@@ -61,6 +63,7 @@ class LineRules:
     max_pivots: int
     any_slope: bool = False   # True: đường nối đáy/đỉnh được dốc theo mọi hướng (hỗ trợ đi xuống, kháng cự đi lên)
     max_slope_atr: float | None = None  # |độ dốc| tối đa (× ATR mỗi nến); None = không giới hạn
+    anchor: dict | None = None          # {max_wick, min_body}: lọc nến làm điểm neo; None = mọi đỉnh/đáy swing
 
 
 def _channel(line: Line, side: Direction, opposite: list[int], prices: np.ndarray, tol: float,
@@ -87,12 +90,17 @@ def channel_width(df: pd.DataFrame, line: Line, side: Direction | int, swing: in
 
 
 def _candidate(pivots: list[int], prices: np.ndarray, opposite: list[int], opp_prices: np.ndarray,
-               closes: np.ndarray, k: int, side: Direction, tol: float, rules: LineRules, atr: float) -> Line | None:
-    """Đường qua điểm mới nhất có nhiều điểm chạm nhất (≥ min_touches), không bị xuyên; ưu tiên điểm đầu gần hơn."""
+               closes: np.ndarray, k: int, side: Direction, tol: float, rules: LineRules, atr: float,
+               good: np.ndarray | None = None) -> Line | None:
+    """Đường qua điểm neo tốt mới nhất có nhiều điểm chạm nhất (≥ min_touches), không bị xuyên; ưu tiên điểm đầu gần
+    hơn. `good`: nến được làm điểm neo (None = mọi swing); swing nến xấu không làm hỏng đường."""
     recent = pivots[-rules.max_pivots:]
-    b = recent[-1]
+    anchors = recent if good is None else [p for p in recent if good[p]]
+    if len(anchors) < 2:
+        return None
+    b = anchors[-1]
     best: Line | None = None
-    for a in reversed(recent[:-1]):
+    for a in reversed(anchors[:-1]):
         if not rules.any_slope and (prices[b] - prices[a]) * side <= 0:
             continue
         if rules.max_slope_atr is not None and abs(prices[b] - prices[a]) > rules.max_slope_atr * atr * (b - a):
@@ -100,7 +108,8 @@ def _candidate(pivots: list[int], prices: np.ndarray, opposite: list[int], opp_p
         probe = Line(a, prices[a], b, prices[b], 0)
         on = [p for p in recent if a <= p <= b]
         gap = (prices[on] - probe.value(on)) * side  # >0: nằm đúng phía; <0: xuyên đường
-        if (gap < -tol).any():
+        pierced = gap < -tol if good is None else (gap < -tol) & good[on]
+        if pierced.any():
             continue
         idx = np.arange(a + 1, k + 1)
         if ((closes[idx] - probe.value(idx)) * side < 0).any():
@@ -130,6 +139,8 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
     history: dict[Direction, list] = {d: [None] * n for d in sides}
     prices = {Direction.BUY: lows, Direction.SELL: highs}
     masks = {Direction.BUY: is_low, Direction.SELL: is_high}
+    anchor = ind.anchor_candles(df, rules.anchor)
+    good = {Direction.BUY: anchor[1], Direction.SELL: anchor[0]} if anchor else {d: None for d in sides}
     for k in range(n):
         s = k - swing  # swing tại s được xác nhận khi nến k đóng
         if s >= 0:
@@ -140,7 +151,7 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
             other = Direction(-int(side))
             if s >= 0 and np.isfinite(atr[k]) and (masks[side][s] or masks[other][s]) and pivots[side]:
                 fresh = _candidate(pivots[side], prices[side], pivots[other], prices[other], closes, k, side,
-                                   rules.touch_tol_atr * atr[k], rules, atr[k])
+                                   rules.touch_tol_atr * atr[k], rules, atr[k], good[side])
                 if fresh is not None:
                     active[side] = fresh
             line = active[side]
