@@ -16,6 +16,7 @@ def test_find_symbol_prefers_exact_alias_in_alias_order():
 def test_find_symbol_accepts_account_suffix_but_not_other_instruments():
     assert find_symbol(["EURUSDm", "XAUUSDm", "XAUEURm"], ALIASES) == "XAUUSDm"
     assert find_symbol(["GOLDm#", "SILVERm#"], ALIASES) == "GOLDm#"
+    assert find_symbol(["EURUSDmicro", "GOLDmicro"], ALIASES) == "GOLDmicro"
     assert find_symbol(["GOLDEUR", "XAUEUR", "EURUSD"], ALIASES) is None
 
 

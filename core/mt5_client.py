@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-SUFFIX = r"[a-z0-9.#_+\-]{0,4}"  # hậu tố tên symbol theo loại tài khoản (XAUUSDm, GOLD#, GOLD.r)
+SUFFIX = r"[a-z0-9.#_+\-]{0,8}"  # hậu tố chữ thường theo loại tài khoản (XAUUSDm, GOLD#, GOLD.r, GOLDmicro ở XM)
 
 
 def broker_symbol(cfg: dict) -> str:
