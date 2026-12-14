@@ -10,6 +10,7 @@ from typing import Any
 import pandas as pd
 
 from core.config import timeframes
+from core.mt5_client import broker_symbol
 from core.timeframes import tf_delta
 from core.types import Direction, TradePlan
 from data.mt5_source import MT5Source
@@ -65,11 +66,11 @@ class LiveTrader:
             return self._broker
         mt5 = self._connect(self._cfg)
         conn, data = self._cfg["mt5"], self._cfg["data"]
-        broker = MT5Broker(mt5, self._cfg["symbol"], conn["magic"], conn["deviation_points"], data["server_time"])
+        broker = MT5Broker(mt5, broker_symbol(self._cfg), conn["magic"], conn["deviation_points"], data["server_time"])
         broker.ensure_demo()
         if self._journal.get_kv("live_initial_equity") is None:
             self._journal.set_kv("live_initial_equity", str(broker.equity()))
-        self._broker, self._source = broker, MT5Source(mt5, self._cfg["symbol"], data["server_time"])
+        self._broker, self._source = broker, MT5Source(mt5, broker_symbol(self._cfg), data["server_time"])
         log.info("Đã kết nối MT5 (demo). Hedging: %s", broker.supports_hedging())
         return broker
 

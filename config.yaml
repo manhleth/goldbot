@@ -1,4 +1,4 @@
-symbol: "XAUUSD"            # đổi theo tên symbol của broker (vd: XAUUSDm, GOLD)
+symbol: "XAUUSD"            # tên chuẩn cho cache/journal; tên ở broker khác (GOLD, XAUUSDm) thì đặt mt5.symbol
 account:
   require_demo: true        # bắt buộc true — bot thoát nếu tài khoản không phải demo
 
@@ -7,6 +7,9 @@ mt5:
   login: null
   server: null
   password_env: MT5_PASSWORD  # tên biến môi trường chứa mật khẩu (không ghi mật khẩu vào file)
+  symbol: null              # tên symbol vàng ở broker nếu khác `symbol` (vd GOLD ở XM); null = dùng `symbol`.
+                            # Đặt riêng từng máy trong config.local.yaml (`python main.py mt5-check` tự dò + ghi)
+  symbol_aliases: [XAUUSD, GOLD]  # tên vàng hay gặp, dò theo thứ tự: khớp đúng trước, rồi kèm hậu tố (XAUUSDm, GOLD#)
   magic: 20261123
   deviation_points: 30
 

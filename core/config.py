@@ -26,11 +26,38 @@ class ConfigError(ValueError):
     pass
 
 
-def load_config(path: str | Path) -> dict:
+def load_config(path: str | Path, local: bool = True) -> dict:
+    """Nạp config; `local` = gộp thêm config.local.yaml cạnh nó (chỉnh riêng từng máy, không đưa lên git)."""
+    path = Path(path)
     with open(path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
+    extra = local_path(path)
+    if local and extra.exists():
+        cfg = deep_merge(cfg, yaml.safe_load(extra.read_text(encoding="utf-8")) or {})
     validate(cfg)
     return cfg
+
+
+def local_path(path: str | Path) -> Path:
+    path = Path(path)
+    return path.with_name(f"{path.stem}.local{path.suffix}")
+
+
+def deep_merge(base: dict, extra: dict) -> dict:
+    out = dict(base)
+    for key, value in extra.items():
+        both = isinstance(value, dict) and isinstance(out.get(key), dict)
+        out[key] = deep_merge(out[key], value) if both else value
+    return out
+
+
+def save_local(path: str | Path, updates: dict) -> Path:
+    """Gộp `updates` vào config.local.yaml cạnh `path` (giữ các chỉnh khác đã có)."""
+    target = local_path(path)
+    current = yaml.safe_load(target.read_text(encoding="utf-8")) if target.exists() else None
+    target.write_text(yaml.safe_dump(deep_merge(current or {}, updates), allow_unicode=True, sort_keys=False),
+                      encoding="utf-8")
+    return target
 
 
 def validate(cfg: dict) -> None:

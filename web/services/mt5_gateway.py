@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from core.mt5_client import connect
+from core.mt5_client import broker_symbol, connect
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -78,7 +78,7 @@ class MT5Gateway:
 
     def positions(self) -> dict[int, dict]:
         """Lệnh đang mở của mọi bot (theo magic), kèm tên bot sở hữu."""
-        symbol, owners = self._cfg["symbol"], self.owners()
+        symbol, owners = broker_symbol(self._cfg), self.owners()
 
         def read(mt5) -> dict[int, dict]:
             found = mt5.positions_get(symbol=symbol) or ()
@@ -91,7 +91,7 @@ class MT5Gateway:
 
     def price_value(self) -> float | None:
         """Tiền lời/lỗ khi giá chạy 1 đơn vị với 1 lot (tick_value / tick_size của symbol)."""
-        symbol = self._cfg["symbol"]
+        symbol = broker_symbol(self._cfg)
 
         def read(mt5) -> float | None:
             info = mt5.symbol_info(symbol)
@@ -99,7 +99,7 @@ class MT5Gateway:
         return self.call(read)
 
     def quote(self) -> dict | None:
-        symbol = self._cfg["symbol"]
+        symbol = broker_symbol(self._cfg)
 
         def read(mt5) -> dict | None:
             tick = mt5.symbol_info_tick(symbol)

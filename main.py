@@ -136,10 +136,10 @@ def _latest_market(cfg: dict):
     base = load_csv(Path(bc["cache_file"]), bc["base_tf"])
     now = pd.Timestamp.now(tz="UTC")
     try:
-        from core.mt5_client import connect
+        from core.mt5_client import broker_symbol, connect
         from data.mt5_source import MT5Source
 
-        fresh = MT5Source(connect(cfg), cfg["symbol"], cfg["data"]["server_time"]).fetch_last(bc["base_tf"], bc["fetch_bars"], now)
+        fresh = MT5Source(connect(cfg), broker_symbol(cfg), cfg["data"]["server_time"]).fetch_last(bc["base_tf"], bc["fetch_bars"], now)
         base = pd.concat([base, fresh]).drop_duplicates("time", keep="last").sort_values("time").reset_index(drop=True)
     except Exception as exc:  # noqa: BLE001 — không có MT5 thì dùng cache
         log.warning("Không lấy được nến mới từ MT5 (%s) — dùng cache", exc)
@@ -189,17 +189,50 @@ def cmd_history(cfg: dict, args) -> int:
     """Tải lịch sử dài một khung từ MT5 vào cache (vd cache/XAUUSD_M15_long.csv cho bot ONE)."""
     import pandas as pd
 
-    from core.mt5_client import connect
+    from core.mt5_client import broker_symbol, connect
     from data.history import save_spec, spec_path
     from data.mt5_source import MT5Source
 
-    source = MT5Source(connect(cfg), cfg["symbol"], cfg["data"]["server_time"])
+    source = MT5Source(connect(cfg), broker_symbol(cfg), cfg["data"]["server_time"])
     df = source.fetch_range(args.tf, _utc(args.start), pd.Timestamp.now(tz="UTC"), cfg["data"]["fetch_chunk_bars"])
     out = Path(cfg["data"]["cache_dir"]) / f"{cfg['symbol']}_{args.tf}_long.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     df.drop(columns="close_time").to_csv(out, index=False)
     save_spec(spec_path(out.parent, cfg["symbol"]), source.symbol_spec())  # thông số hợp đồng thật cho backtest
     print(f"{args.tf}: {len(df)} nến, {df['time'].iat[0]} → {df['time'].iat[-1]} → {out}")
+    return 0
+
+
+def cmd_mt5_check(cfg: dict, args) -> int:
+    """Kiểm tra MT5 của máy này: đã đăng nhập, là DEMO, tên symbol vàng ở broker (khác thì ghi config.local.yaml)."""
+    from core.config import save_local
+    from core.mt5_client import broker_symbol, find_symbol, initialize, tradable_symbols
+
+    try:
+        mt5 = initialize(cfg)
+    except ConnectionError as exc:
+        print(f"{exc} — mở MT5 và đăng nhập tài khoản DEMO rồi chạy lại.")
+        return 1
+    account, names = mt5.account_info(), tradable_symbols(mt5)
+    demo = account is not None and account.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO
+    mt5.shutdown()
+    if account is None:
+        print("MT5 chưa đăng nhập tài khoản nào — đăng nhập tài khoản DEMO rồi chạy lại.")
+        return 1
+    print(f"Tài khoản {account.login} @ {account.server}: {'DEMO' if demo else 'KHÔNG PHẢI DEMO'}")
+    current = broker_symbol(cfg)
+    symbol = current if current in names else find_symbol(names, cfg["mt5"]["symbol_aliases"])
+    if symbol is None:
+        print(f"Không thấy symbol vàng ({', '.join(cfg['mt5']['symbol_aliases'])}) trong {len(names)} symbol giao dịch được"
+              " — ghi tên đúng vào mt5.symbol của config.local.yaml.")
+        return 1
+    if symbol != current:
+        print(f"Symbol vàng ở broker: {symbol} → đã ghi vào {save_local(args.config, {'mt5': {'symbol': symbol}}).name}")
+    else:
+        print(f"Symbol vàng: {symbol}")
+    if not demo:
+        print("Bot chỉ chạy trên tài khoản DEMO — đăng nhập tài khoản demo trong MT5 rồi chạy lại.")
+        return 1
     return 0
 
 
@@ -274,12 +307,12 @@ def cmd_reviews(cfg: dict, args) -> int:
 
 
 def cmd_download(cfg: dict, args) -> int:
-    from core.mt5_client import connect
+    from core.mt5_client import broker_symbol, connect
     from data.history import load_history
     from data.mt5_source import MT5Source
 
     frames, _ = load_history(cfg, _utc(args.start), _utc(args.end), True,
-                             lambda: MT5Source(connect(cfg), cfg["symbol"], cfg["data"]["server_time"]))
+                             lambda: MT5Source(connect(cfg), broker_symbol(cfg), cfg["data"]["server_time"]))
     for tf, df in frames.items():
         print(f"{tf}: {len(df)} nến, {df['time'].iat[0]} → {df['close_time'].iat[-1]}")
     return 0
@@ -344,6 +377,8 @@ def build_parser() -> argparse.ArgumentParser:
     hp.add_argument("--tf", default="M15")
     hp.add_argument("--from", dest="start", default="2015-01-01")
     hp.set_defaults(func=cmd_history)
+    mp = sub.add_parser("mt5-check", help="kiểm tra MT5 máy này: DEMO? tên symbol vàng (ghi config.local.yaml)")
+    mp.set_defaults(func=cmd_mt5_check)
     sp = sub.add_parser("start-bots", help="khởi động nền các bot ONE trong config (bỏ qua bot đang chạy)")
     sp.add_argument("--names", help="vd swing,day (mặc định: tất cả)")
     sp.set_defaults(func=cmd_start_bots)

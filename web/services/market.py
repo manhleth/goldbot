@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from core.config import timeframes
+from core.mt5_client import broker_symbol
 from data.history import cache_path, load_csv
 from data.mt5_source import MT5Source
 from structure.indicators import enrich
@@ -46,7 +47,7 @@ class MarketData:
     def history(self, tf: str, before: pd.Timestamp, count: int) -> tuple[pd.DataFrame | None, str]:
         """Nến cũ hơn `before` để kéo chart về quá khứ: MT5 trước, hết dữ liệu thì cache (file _long rồi file thường)."""
         cfg = self._cfg
-        df = self._gateway.call(lambda mt5: MT5Source(mt5, cfg["symbol"], cfg["data"]["server_time"])
+        df = self._gateway.call(lambda mt5: MT5Source(mt5, broker_symbol(cfg), cfg["data"]["server_time"])
                                 .fetch_before(tf, before, count))
         if df is not None:
             return df, "mt5"
@@ -64,7 +65,7 @@ class MarketData:
         now = pd.Timestamp.now(tz="UTC")
 
         def fetch(mt5) -> dict[str, pd.DataFrame]:
-            source = MT5Source(mt5, cfg["symbol"], cfg["data"]["server_time"])
+            source = MT5Source(mt5, broker_symbol(cfg), cfg["data"]["server_time"])
             return {tf: source.fetch_last(tf, cfg["data"]["history_bars"][tf], now) for tf in chart_timeframes(cfg)}
         return self._gateway.call(fetch)
 

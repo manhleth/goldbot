@@ -7,7 +7,7 @@ import pandas as pd
 
 from backtest.engine import Backtester, BacktestResult
 from core.config import config_hash
-from core.mt5_client import connect
+from core.mt5_client import broker_symbol, connect
 from data.history import load_history
 from data.mt5_source import MT5Source
 from journal.db import Journal
@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 def run_backtest(cfg: dict, start: pd.Timestamp, end: pd.Timestamp, refresh: bool = False) -> tuple[str, Journal]:
     def source_factory() -> MT5Source:
-        return MT5Source(connect(cfg), cfg["symbol"], cfg["data"]["server_time"])
+        return MT5Source(connect(cfg), broker_symbol(cfg), cfg["data"]["server_time"])
 
     raw, spec = load_history(cfg, start, end, refresh, source_factory)
     frames = {tf: enrich(df, cfg["structure"]) for tf, df in raw.items()}

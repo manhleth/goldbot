@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from core.mt5_client import broker_symbol
 from data.candles import resample
 from data.history import cache_path, load_csv
 from data.mt5_source import MT5Source
@@ -20,7 +21,7 @@ AFTER = pd.Timedelta(days=3)
 def base_frame(cfg: dict, gateway: MT5Gateway, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame | None:
     """Nến M15 trong khoảng [start, end]: ưu tiên MT5, không có thì cache (lịch sử dài + cache thường)."""
     def fetch(mt5) -> pd.DataFrame:
-        return MT5Source(mt5, cfg["symbol"], cfg["data"]["server_time"]).fetch_range(
+        return MT5Source(mt5, broker_symbol(cfg), cfg["data"]["server_time"]).fetch_range(
             BASE_TF, start, end, cfg["data"]["fetch_chunk_bars"])
     df = gateway.call(fetch)
     if df is None or df.empty or df["time"].iat[0] > start + pd.Timedelta(days=3):

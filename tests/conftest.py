@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="session")
 def base_cfg() -> dict:
-    return load_config(ROOT / "config.yaml")
+    return load_config(ROOT / "config.yaml", local=False)  # test không phụ thuộc chỉnh riêng của máy
 
 
 @pytest.fixture

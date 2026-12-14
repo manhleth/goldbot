@@ -10,6 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from core.mt5_client import broker_symbol
 from execution import bot_settings
 from risk.sizing import capped_risk
 from execution.live import shutdown_file
@@ -43,7 +44,7 @@ def status(state: AppState = Depends(get_state)) -> dict:
         heartbeat = journal.get_kv("heartbeat")
     account, quote = state.gateway.account(), state.gateway.quote()  # thử kết nối trước khi đọc trạng thái lỗi
     return {
-        "symbol": state.cfg["symbol"],
+        "symbol": broker_symbol(state.cfg),
         "mt5": {"connected": state.gateway.connected, "error": state.gateway.error, "account": account,
                 "quote": quote},
         "bot": {"running": state.bot.is_running(), "heartbeat": heartbeat},

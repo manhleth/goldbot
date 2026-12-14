@@ -28,6 +28,7 @@ from typing import Any
 
 import pandas as pd
 
+from core.mt5_client import broker_symbol
 from core.types import Direction
 from data.history import load_csv
 from data.mt5_source import MT5Source
@@ -102,13 +103,13 @@ class OneBot:
             return self._broker
         mt5 = self._connect(self._cfg)
         conn = self._cfg["mt5"]
-        broker = MT5Broker(mt5, self._cfg["symbol"], self.bc["magic"], conn["deviation_points"],
+        broker = MT5Broker(mt5, broker_symbol(self._cfg), self.bc["magic"], conn["deviation_points"],
                            self._cfg["data"]["server_time"])
         broker.ensure_demo()
         if self._journal.get_kv("live_initial_equity") is None:
             self._journal.set_kv("live_initial_equity", str(broker.equity()))
         self._journal.set_kv("capital_share", str(self._share))
-        self._broker, self._source = broker, MT5Source(mt5, self._cfg["symbol"], self._cfg["data"]["server_time"])
+        self._broker, self._source = broker, MT5Source(mt5, broker_symbol(self._cfg), self._cfg["data"]["server_time"])
         self._engine = OneEngine(self._cfg, self._pb, self.bc["method"], self.bc["variant"], broker.symbol_spec())
         log.info("[%s] Đã kết nối MT5 DEMO, magic %s, phương pháp %s", self.name, self.bc["magic"], self.bc["method"])
         return broker

@@ -958,3 +958,12 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
 - Nút chỉnh của thẻ bot thêm "Số lệnh mở tối đa" (1–20, trống = `max_positions` trong playbook.yaml), lưu kv
   `max_positions` của journal bot (`execution/bot_settings.py`); bot đọc lại mỗi lần xét lệnh mới (không cần khởi động
   lại). Chỉ tính nhóm lệnh chính; nhóm suất riêng (lệnh sóng, Ichimoku) vẫn theo `group_limits`.
+
+## 2026-12-14 — Chạy trên máy khác / broker khác (không đổi quy tắc vào lệnh)
+- Tên symbol vàng ở broker tách khỏi tên chuẩn: `mt5.symbol` (vd `GOLD` ở XM; trống = `symbol`) dùng cho mọi lệnh gọi MT5,
+  cache/journal vẫn theo `symbol: XAUUSD`. Không chọn được symbol → lỗi gợi ý tên vàng broker có (`mt5.symbol_aliases`).
+- `config.local.yaml` (không đưa lên git) gộp đè lên config.yaml: chỉnh riêng từng máy (symbol, đường dẫn MT5).
+- `python main.py mt5-check`: kiểm tra MT5 đã đăng nhập, tài khoản DEMO, dò tên symbol vàng và ghi vào config.local.yaml;
+  setup.bat chạy bước này trước khi tải lịch sử.
+- start_all.bat chạy `start-bots` bằng pythonw (không gắn cửa sổ console): bấm vào cửa sổ (chế độ "Select") hay đóng cửa
+  sổ không còn làm treo/dừng việc khởi động bot.

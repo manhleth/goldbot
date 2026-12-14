@@ -217,7 +217,8 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 
 ## 12. Quyết định đã chốt với người dùng
 
-- Nền tảng: **MT5 demo** trên Windows, thư viện `MetaTrader5`. Symbol mặc định `XAUUSD` (sửa trong `config.yaml` nếu broker đặt tên khác).
+- Nền tảng: **MT5 demo** trên Windows, thư viện `MetaTrader5`. Symbol chuẩn `XAUUSD` (cache/journal); broker đặt tên khác (vd `GOLD` ở XM) → `mt5.symbol` trong `config.local.yaml`
+  (file chỉnh riêng từng máy, gitignore, gộp đè config.yaml), `python main.py mt5-check` tự dò + ghi. Máy mới: `setup.bat`.
 - Dữ liệu backtest: kéo trực tiếp từ MT5, cache CSV trong `cache/` (có thể thả file CSV cùng định dạng vào đó để dùng nguồn khác).
 - Setup kiểm chứng: cả 4 — `fvg_retest`, `trendline_break_retest`, `sweep_reversal`, `sr_flip_retest`. Báo cáo luôn breakdown theo setup để đánh giá riêng từng cái.
 

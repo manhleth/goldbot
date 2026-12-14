@@ -30,6 +30,8 @@ echo [2/4] Cai thu vien...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail
 
+echo [3/4] Kiem tra MT5 (tai khoan DEMO, ten symbol vang cua broker, vd GOLD o XM)...
+".venv\Scripts\python.exe" main.py mt5-check || goto :fail
 echo [3/4] Lich su gia (bot can M15 dai + D1 dai; chep thu muc cache\ tu may cu thi bo qua buoc nay)...
 if not exist "cache\XAUUSD_M15_long.csv" (
   ".venv\Scripts\python.exe" main.py history --tf M15 || goto :mt5
@@ -46,7 +48,7 @@ pause
 exit /b 0
 
 :mt5
-echo Khong lay duoc lich su tu MT5: mo MT5, dang nhap tai khoan DEMO, kiem tra symbol XAUUSD trong Market Watch roi chay lai.
+echo Khong lay duoc lich su tu MT5: mo MT5, dang nhap tai khoan DEMO, chay lai setup.bat.
 :fail
 echo CAI DAT CHUA XONG - xem loi o tren.
 pause
