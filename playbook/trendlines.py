@@ -4,6 +4,7 @@ Trendline tăng (BUY) đi qua đáy swing mới nhất và một đáy cũ hơn 
 - có ít nhất `min_touches` đáy swing nằm trên đường (cách đường ≤ `touch_tol_atr` × ATR),
 - không đáy swing nào thủng đường quá dung sai và không nến nào đóng cửa dưới đường cho tới lúc xác nhận.
 Kênh giá: đường song song qua đỉnh swing xa nhất phía trên; hợp lệ khi có ≥ `channel_min_touches` đỉnh chạm (dung sai như trên).
+`max_slope_atr` (tuỳ chọn): bỏ đường dốc hơn N × ATR mỗi nến (đường càng dốc càng dễ gãy).
 Đường hiệu lực tới khi có nến đóng cửa phá qua quá `break_atr` × ATR hoặc bị đường mới thay. Trendline giảm đối xứng.
 """
 from __future__ import annotations
@@ -59,6 +60,7 @@ class LineRules:
     channel_min_touches: int
     max_pivots: int
     any_slope: bool = False   # True: đường nối đáy/đỉnh được dốc theo mọi hướng (hỗ trợ đi xuống, kháng cự đi lên)
+    max_slope_atr: float | None = None  # |độ dốc| tối đa (× ATR mỗi nến); None = không giới hạn
 
 
 def _channel(line: Line, side: Direction, opposite: list[int], prices: np.ndarray, tol: float,
@@ -74,14 +76,26 @@ def _channel(line: Line, side: Direction, opposite: list[int], prices: np.ndarra
     return width
 
 
+def channel_width(df: pd.DataFrame, line: Line, side: Direction | int, swing: int, tol: float,
+                  min_touches: int) -> float | None:
+    """Khoảng cách tới đường kênh song song của `line` tính trên mọi đỉnh (đường nối đáy) / đáy (nối đỉnh) swing đã xác
+    nhận tới nến cuối: qua điểm xa đường nhất, cần ≥ `min_touches` điểm chạm. None = không có kênh."""
+    is_high, is_low = ind.fractal_swings(df, swing, swing)
+    mask, col = (is_high, "high") if side > 0 else (is_low, "low")
+    pts = [int(i) for i in np.flatnonzero(mask) if i + swing <= len(df) - 1]
+    return _channel(line, Direction(int(side)), pts, df[col].to_numpy(float), tol, min_touches)
+
+
 def _candidate(pivots: list[int], prices: np.ndarray, opposite: list[int], opp_prices: np.ndarray,
-               closes: np.ndarray, k: int, side: Direction, tol: float, rules: LineRules) -> Line | None:
+               closes: np.ndarray, k: int, side: Direction, tol: float, rules: LineRules, atr: float) -> Line | None:
     """Đường qua điểm mới nhất có nhiều điểm chạm nhất (≥ min_touches), không bị xuyên; ưu tiên điểm đầu gần hơn."""
     recent = pivots[-rules.max_pivots:]
     b = recent[-1]
     best: Line | None = None
     for a in reversed(recent[:-1]):
         if not rules.any_slope and (prices[b] - prices[a]) * side <= 0:
+            continue
+        if rules.max_slope_atr is not None and abs(prices[b] - prices[a]) > rules.max_slope_atr * atr * (b - a):
             continue
         probe = Line(a, prices[a], b, prices[b], 0)
         on = [p for p in recent if a <= p <= b]
@@ -126,7 +140,7 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
             other = Direction(-int(side))
             if s >= 0 and np.isfinite(atr[k]) and (masks[side][s] or masks[other][s]) and pivots[side]:
                 fresh = _candidate(pivots[side], prices[side], pivots[other], prices[other], closes, k, side,
-                                   rules.touch_tol_atr * atr[k], rules)
+                                   rules.touch_tol_atr * atr[k], rules, atr[k])
                 if fresh is not None:
                     active[side] = fresh
             line = active[side]

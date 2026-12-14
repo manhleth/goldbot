@@ -76,3 +76,92 @@ def test_weekly_bars_from_daily_close_with_last_daily_bar():
     w = weekly(d)
     assert len(w) == 2 and w["high"].iat[0] == 6.0 and w["close"].iat[0] == 5.5   # thứ Hai 2/3 → thứ Bảy 7/3
     assert w["close_time"].iat[0] == pd.Timestamp("2026-03-08", tz="UTC") and w["close_time"].iat[1] == days[-1] + pd.Timedelta(days=1)
+
+
+def _bars(rows: list[tuple[float, float, float, float]]) -> pd.DataFrame:
+    """Nến từ (mở, cao, thấp, đóng)."""
+    t = pd.date_range("2026-01-01", periods=len(rows), freq="h", tz="UTC")
+    o, h, l, c = (np.array(x, float) for x in zip(*rows))
+    return pd.DataFrame({"time": t, "open": o, "high": h, "low": l, "close": c, "close_time": t + pd.Timedelta(hours=1)})
+
+
+def test_pivot_prices_by_close_ignore_wick_spikes():
+    from playbook.sr_zones import pivot_prices
+    # nến 2 có râu trên cao nhất nhưng giá đóng cửa cao nhất ở nến 3
+    df = _bars([(10, 11, 9, 10), (10, 12, 9, 11), (11, 20, 10, 11.5), (11.5, 13, 11, 12.5),
+                (12.5, 13, 10, 11), (11, 12, 9, 10), (10, 11, 8, 9)])
+    hi_w, _, p_w = pivot_prices(df, 2, "wick")
+    hi_c, _, p_c = pivot_prices(df, 2, "close")
+    assert hi_w[2] and p_w[2] == 20
+    assert hi_c[3] and not hi_c[2] and p_c[3] == 12.5
+    with pytest.raises(ValueError):
+        pivot_prices(df, 2, "body")
+
+
+def test_zone_tests_count_one_rejection_per_visit_and_flip_after_break():
+    from playbook.sr_zones import zone_tests
+    df = _bars([
+        (95, 96, 94, 95),        # 0 dưới vùng xa → sẵn sàng đếm
+        (95, 104, 95, 101),      # 1 râu xuyên trên vùng [100, 102], đóng trong vùng → thử 1
+        (101, 104, 100, 101.5),  # 2 vẫn lượt cũ (chưa rời vùng) → không đếm
+        (101, 101, 94, 95),      # 3 rời vùng xa → lượt mới
+        (95, 103.5, 95, 99),     # 4 râu xuyên rồi đóng dưới vùng → thử 2
+        (99, 106, 99, 106),      # 5 đóng cửa qua mép trên = phá → giá ở phía trên
+        (106, 106, 99, 103),     # 6 râu xuyên mép dưới, đóng trên vùng → thử 3 (vùng đổi vai)
+        (103, 103, 100.5, 102.5),  # 7 râu chưa qua mép dưới → không phải thử
+    ])
+    atr = np.full(len(df), 4.0)
+    tests = zone_tests(df, 100.0, 102.0, 0, atr, 0.1, 0.5)
+    assert [i for i, _ in tests] == [1, 4, 6]
+    assert [p for _, p in tests] == [104, 103.5, 99]
+    assert [i for i, _ in zone_tests(df, 100.0, 102.0, 4, atr, 0.1, 0.5)] == [6]  # chỉ đếm sau lần chạm đầu
+    assert zone_tests(df, 100.0, 102.0, 0, atr, 1.5, 0.5) == []                   # râu xuyên chưa đủ sâu
+
+
+def test_zone_departure_takes_strongest_move_away_after_each_touch():
+    from playbook.sr_zones import zone_departure
+    df = _bars([(101, 102, 100, 101), (101, 102, 100, 101.5), (101, 101, 95, 96), (96, 101, 96, 101),
+                (101, 110, 101, 109), (109, 109, 105, 106)])
+    atr = np.full(len(df), 4.0)
+    is_high = np.array([False, True, False, False, False, False])
+    assert zone_departure(df, 100.0, 102.0, [1], is_high, atr, 20) == pytest.approx((100 - 95) / 4)
+    assert zone_departure(df, 100.0, 102.0, [1, 3], is_high, atr, 20) == pytest.approx((110 - 102) / 4)
+    assert zone_departure(df, 100.0, 102.0, [1], is_high, atr, 0) == 0.0
+
+
+def test_zone_absence_counts_bars_away_before_current_or_next_visit():
+    from playbook.sr_zones import zone_absence
+
+    def absent(rows):  # vùng [100, 102], ATR 4, rời xa = đóng cửa cách ≥ 0,5 ATR
+        return zone_absence(_bars(rows), 100.0, 102.0, np.full(len(rows), 4.0), 0.5)
+
+    rows = [(101, 101.5, 100.5, 101),  # 0 trong vùng [100, 102]
+            (99, 99.5, 95, 95), (95, 96, 93, 94), (94, 95, 92, 93)]  # 1–3 rời xa (≥ 0,5 × 4)
+    assert absent(rows) == 3        # đang ở xa: vắng 3 nến tới nay
+    rows.append((93, 100.5, 93, 99))                                       # 4 quay lại chạm vùng, chưa rời xa
+    assert absent(rows) == 4        # đang trong lượt: vắng 4 nến trước lượt
+    rows.append((99, 99, 90, 90))                                          # 5 rời xa lần nữa
+    assert absent(rows) == 1
+    assert absent(rows[:1]) == 0     # chưa từng rời xa
+
+
+def test_snapshots_important_only_drops_zones_and_keeps_reference_atr():
+    from bisect import bisect_right
+
+    from playbook.sr_zones import _snapshots
+    rng = np.random.default_rng(3)
+    close = 100 + np.cumsum(rng.normal(0, 1.0, 600))
+    open_ = np.r_[close[0], close[:-1]]
+    rows = [(o, max(o, c) + w, min(o, c) - v, c)
+            for o, c, w, v in zip(open_, close, rng.exponential(0.5, 600), rng.exponential(0.5, 600))]
+    df = _bars(rows)
+    base = _snapshots(df, 2, 100, None, 0.5, 2, 14)
+    assert _snapshots(df, 2, 100, None, 0.5, 2, 14, {"depart_atr": 0.0, "away_bars": 0, "horizon": 20}) == base
+    strict = _snapshots(df, 2, 100, None, 0.5, 2, 14, {"depart_atr": 2.0, "away_bars": 30, "horizon": 20})
+    times = [t for t, _, _ in base]
+    fewer = 0
+    for t, zones, atr in strict:
+        _, ref_zones, ref_atr = base[bisect_right(times, t) - 1]
+        assert set(zones) <= set(ref_zones) and atr == ref_atr
+        fewer += len(zones) < len(ref_zones)
+    assert fewer > 0

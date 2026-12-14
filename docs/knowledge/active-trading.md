@@ -37,12 +37,12 @@
 ### 1.2 Lớp 1 — Hỗ trợ/kháng cự, trendline, kênh
 | Quy tắc tài liệu | Định lượng | Trong bot |
 |---|---|---|
-| S/R là **vùng**; râu xuyên rồi đóng cửa quay lại = "thử", chưa phá. Hình: đóng cửa dưới 1.4700 rồi vẫn bật lên → vùng còn mạnh hơn | vùng ± k ATR; phá = đóng cửa | `sr_zones` (gom swing 0,5 ATR), `zone_atr`, `pierce_atr` |
-| Vẽ S/R trên biểu đồ đường (giá đóng cửa) để bớt nhiễu râu | cụm đỉnh/đáy của chuỗi giá đóng cửa | bot dùng râu (high/low). **Chưa thử** vùng theo giá đóng cửa |
+| S/R là **vùng**; râu xuyên rồi đóng cửa quay lại = "thử", chưa phá. Hình: đóng cửa dưới 1.4700 rồi vẫn bật lên → vùng còn mạnh hơn | vùng ± k ATR; phá = đóng cửa | `sr_zones` (gom swing 0,5 ATR), `zone_atr`, `pierce_atr`. Lớp vẽ đếm lần thử (`sr_zones.zone_tests`, dấu ×) |
+| Vẽ S/R trên biểu đồ đường (giá đóng cửa) để bớt nhiễu râu | cụm đỉnh/đáy của chuỗi giá đóng cửa | Lớp vẽ: theo giá đóng cửa (`sr.basis: close`, 2026-12-11). Bot vào lệnh vẫn dùng râu, **chưa backtest** bản giá đóng cửa |
 | Càng nhiều lần chạm không phá càng mạnh; kháng cự bị phá thành hỗ trợ | đếm chạm; đổi vai | có (`min_touches`, đổi vai) |
 | Sức đi sau khi phá phụ thuộc sức mạnh cú phá | thân/biên độ nến phá theo ATR | `break_atr` 0,5: kém hơn |
-| Trendline: 2 điểm để vẽ, 3 điểm xác nhận; càng dốc càng dễ gãy; không ép đường cho vừa | ≥ 3 chạm; độ dốc ≤ k ATR/nến | ≥ 3 chạm cho `tl_bounce` (live). `max_slope_atr`: swing kém, scalp tốt hơn (chưa bật) |
-| Kênh: đường song song qua nhiều đỉnh nhất (kênh tăng) / đáy nhất (kênh giảm); biên dưới tìm mua, biên trên tìm bán | | `channel_break`; bật cạnh kênh: nháp âm, không dùng |
+| Trendline: 2 điểm để vẽ, 3 điểm xác nhận; càng dốc càng dễ gãy; không ép đường cho vừa | ≥ 3 chạm; độ dốc ≤ k ATR/nến | ≥ 3 chạm cho `tl_bounce` (live). `max_slope_atr`: swing kém, scalp tốt hơn (chưa bật). Lớp vẽ: nối đáy chỉ đi lên, bỏ dốc > 0,15 ATR/nến (đo XAU: dốc hơn gãy nhanh gấp ~2) |
+| Kênh: đường song song qua nhiều đỉnh nhất (kênh tăng) / đáy nhất (kênh giảm); biên dưới tìm mua, biên trên tìm bán | | `channel_break`; bật cạnh kênh: nháp âm, không dùng. Lớp vẽ: đường kênh song song của trendline (`trendlines.channel_width`) |
 | Đánh **bật**: không đặt limit ngay tại vùng, chờ giá bật ra rồi vào, SL sau vùng | nến xác nhận rời vùng | `zone_bounce` âm (2026); `sr_reversal` chỉ lãi khi thuận xu hướng H4 |
 | Đánh **phá**: hung hăng (vào ngay khi phá rõ) hoặc thận trọng (chờ hồi về vùng vừa phá, bật ra mới vào, SL phía bên kia). Hồi không phải lúc nào cũng có; luôn có SL, không giữ lệnh vì hy vọng | | bot = hung hăng; kiểu retest đã thử: không cải thiện |
 
@@ -285,6 +285,7 @@
   S/R khung càng lớn càng mạnh.
 - Trong bot: chiều theo EMA H4 + vĩ mô W1/D1; mẫu hình H1/H2/H4; lọc khoảng trống tới vùng S/R W1/D1 (swing) hoặc D1/H4
   (scalp) — đã áp dụng phần lớn. Chưa có: **kênh/trendline chéo của khung lớn** làm vùng cản (bộ lọc `room` chỉ dùng vùng ngang).
+  Lớp vẽ (2026-12-11): vùng + trendline H4/D1/W1 luôn hiện trên khung nhỏ hơn, khung lớn thắng khi trùng (`context`).
 
 ## 4. Chỗ sai / mâu thuẫn trong tài liệu (phải sửa khi code)
 | Chỗ | Vấn đề | Dùng khi code |

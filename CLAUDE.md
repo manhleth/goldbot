@@ -315,6 +315,15 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - Lớp vẽ của bot (vùng S/R + trendline) tính theo khung chart đang xem (`web.bot_overlays.follow_chart_tf`,
   `bot_overlays.chart_structure`); Ichimoku / cạnh setup vẫn theo khung của bot. Khung M15–H4 đang / vừa tích lũy trong
   kênh (`bot_overlays.key_channels`, `web.bot_overlays.channels`) → vẽ kênh, bỏ vùng S/R trong kênh (chỉ hiển thị).
+- Cách vẽ theo Active Trading Lớp 1 + 14 (2026-12-11, chỉ lớp vẽ / bản đồ thị trường / TP phương án nét vẽ; bot vào lệnh
+  không đổi): vùng theo giá đóng cửa (`sr.basis`), đếm lần "thử" (`sr.test_atr`, dấu ×), trendline nối đáy chỉ đi lên /
+  nối đỉnh chỉ đi xuống, bỏ đường dốc > 0,15 ATR/nến, kèm đường kênh song song (`trendline_rules`), khung lớn H4/D1/W1
+  luôn hiện trên khung nhỏ và thắng khi trùng (`context`, cache theo khung trong `BotOverlays._layers`).
+- Vùng quan trọng (2026-12-13, `sr.important`, đo ở `docs/reports/zone-strength.md`): chỉ vẽ vùng H4/D1/W1 lúc hình thành
+  bật ≥ 2 ATR và giá vắng ≥ 30 nến (`zone_departure`, `zone_absence`); không vẽ vùng M15/H1 (`chart_sr: {}`). Chỉ H4 đã
+  chứng minh hơn ngẫu nhiên; lọc theo số chạm + thử thì không.
+  Thử trong phương pháp (`important` của sổ vùng `sr_zones.build_book`, mặc định tắt; mục 5 báo cáo): làm bot kém đi →
+  bot vẫn dùng mọi vùng, vùng lớp vẽ ẩn đi vẫn có ích làm vùng cản.
 - Khi người dùng nhờ "học từ nhận xét": chạy `python main.py reviews`, tìm lỗi lặp lại, đề xuất quy tắc xác định, backtest
   lại rồi mới áp dụng. Không để bot tự đổi quy tắc từ nhận xét.
 - Phương án từ nét vẽ (2026-12-09, `playbook/drawing_plan.py`, `web/services/drawing_plans.py`, `journal/drawing_plans.py`,

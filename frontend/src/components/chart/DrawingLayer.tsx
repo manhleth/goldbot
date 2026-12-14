@@ -251,10 +251,14 @@ export function DrawingLayer({ api, axis, offset, editor, fixed = [], colors, tf
     return toPx({ t: s.extendTo!, p: p1.p + ((p2.p - p1.p) * (le - l1)) / (l2 - l1) });
   };
 
-  /** Vòng tròn đánh dấu các lần chạm, nhãn phía trên (đỉnh) / dưới (đáy) điểm. */
+  /** Vòng tròn đánh dấu các lần chạm, nhãn phía trên (đỉnh) / dưới (đáy) điểm; lần thử vùng: dấu ×. */
   const marksOf = (s: Shape, color: string) => s.marks?.map((m, i) => {
     const p = toPx(m);
     if (!p) return null;
+    if (m.kind === "test") return (
+      <path key={`m${i}`} d={`M${p.x - 4} ${p.y - 4}L${p.x + 4} ${p.y + 4}M${p.x - 4} ${p.y + 4}L${p.x + 4} ${p.y - 4}`}
+        stroke={color} strokeWidth={1.5} />
+    );
     const below = m.below ?? m.text?.startsWith("Đáy");
     return (
       <g key={`m${i}`}>

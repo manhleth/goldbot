@@ -248,3 +248,27 @@ for bot, tag, fac, entry in ((SWING, "swing", FACTORS, CONF_ENTRY), (DAY, "day",
 EXPERIMENTS["t8_only_cam_break"] = {
     "method": DAY, "title": "T8 chỉ Camarilla phá H4/L4 H1 (qua lọc bot, không học)",
     "overrides": {**_only("camarilla", "camarilla", {**CAM, "fade": False}), "trend_strength": None}}
+
+# ---- Vùng S/R quan trọng trong phương pháp (người dùng 2026-12-13; đo vùng: docs/reports/zone-strength.md) ----
+# Định trước khi chạy: cùng tiêu chí bộ hợp lưu — E > 0 cả hai nửa; tổng R ≥ gốc và DD R ≤ 1,1 × gốc, hoặc ít năm lỗ
+# hơn mà tổng R giảm ≤ 10 %. Lọc áp cho MỌI sổ vùng của bot: `sr` (lọc khoảng trống tới vùng cản của lệnh chính),
+# swing thêm `reversal.zones` (nén vào vùng + TP vùng kế tiếp của lệnh sóng) và `reversal.range.zones` (phá vùng đi ngang).
+# Hai mức: đủ tiêu chí của lớp vẽ (bật ≥ 2 ATR & vắng ≥ 30 nến) và chỉ bật ≥ 2 ATR (vắng tính tại nến hiện tại chứ không
+# phải lúc giá tới vùng; vùng W1 của bot có max_age 26 tuần < 30 nến nên tiêu chí vắng loại hết vùng W1).
+IMPORTANT = {"depart_atr": 2.0, "away_bars": 30, "horizon": 20}
+
+
+def _important(bot: str, imp: dict) -> dict:
+    out = {"sr": {"important": imp}}
+    if bot == SWING:
+        out["reversal"] = {"zones": {"important": imp}, "range": {"zones": {"important": imp}}}
+    return out
+
+
+for tag, bot in (("swing", SWING), ("day", DAY)):
+    EXPERIMENTS.update({
+        f"imp_{tag}": {"method": bot, "title": f"{tag}: chỉ vùng S/R quan trọng (bật ≥ 2 ATR & vắng ≥ 30 nến)",
+                       "overrides": _important(bot, IMPORTANT)},
+        f"imp_{tag}_depart": {"method": bot, "title": f"{tag}: chỉ vùng S/R bật ≥ 2 ATR lúc hình thành",
+                              "overrides": _important(bot, {**IMPORTANT, "away_bars": 0})},
+    })

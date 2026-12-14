@@ -832,3 +832,48 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   `web.bot_overlays.channels` (khung, dạng, `patterns.max_pivots: 12` chỉ cho phần vẽ). H4 11/2026: bắt đúng nêm tăng
   23/11 → 9/12 (3/3 chạm, phá xuống 10/12) như người dùng vẽ. `patterns.Signal` thêm trường `shape` (không đổi tín hiệu).
   Chỉ hiển thị — bộ lọc S/R / TP của bot không đổi; muốn bot dùng kênh thay S/R phải backtest.
+
+## 2026-12-11 — Lớp vẽ S/R + trendline theo Active Trading Lớp 1 + Lớp 14 (giao diện, không đổi quy tắc bot)
+- Người dùng yêu cầu áp kiến thức S/R, trendline trong 3 PDF Active Trading (`docs/knowledge/active-trading.md` 1.2, Lớp 14)
+  vào cách vẽ của bot. Chỉ đổi lớp vẽ (`web.bot_overlays`), bản đồ thị trường và vùng cản TP của phương án từ nét vẽ (cùng
+  dùng `web.bot_overlays.sr`); bot vào lệnh / backtest giữ nguyên quy tắc (mặc định mới của các hàm = hành vi cũ).
+  1. Vùng theo **giá đóng cửa** (`sr.basis: close`, `sr_zones.pivot_prices`): đỉnh/đáy fractal trên chuỗi giá đóng cửa,
+     bớt nhiễu râu. Bot vẫn dùng râu (`wick`).
+  2. Đếm lần **"thử"** (`sr.test_atr: 0.1`, `sr_zones.zone_tests`): giá tới từ một phía, râu xuyên mép xa của vùng ≥ 0,1 ATR
+     nhưng đóng cửa chưa qua; mỗi lượt giá tới tính một lần (lượt mới khi đóng cửa rời vùng ≥ `tol_atr` × ATR); đóng cửa qua
+     mép xa = phá, đổi phía. Vẽ dấu ×, nhãn "n chạm · m thử".
+  3. Trendline nối đáy **chỉ đi lên**, nối đỉnh chỉ đi xuống (`trendline_rules.any_slope: false`; bot giữ mọi độ dốc).
+  4. **Bỏ đường quá dốc** (`trendline_rules.max_slope_atr: 0.15`, `LineRules.max_slope_atr`). Đo XAU (H1 12.000 nến, H4
+     8.000, D1 3.000; đường ≥ 3 chạm, swing 3/5/8/13): dốc ≤ 0,05 ATR/nến sống trung vị 12–14 nến sau điểm chạm xác nhận,
+     7–12 % gãy trong ≤ 5 nến; dốc 0,15–0,3 sống 6–8 nến, 28–37 % gãy trong ≤ 5 nến; 0,1–0,15 ở giữa (9 nến, 16–24 %).
+  5. **Đường kênh song song** của trendline còn hiệu lực (`trendline_rules.channel_min_touches: 2`,
+     `trendlines.channel_width`): qua đỉnh (đường nối đáy) / đáy xa nhất đã xác nhận tới nến cuối, ≥ 2 điểm chạm; nét chấm.
+  6. **Khung lớn luôn hiện trên khung nhỏ** (`context`: H4/D1/W1 lớn hơn khung chart, mỗi khung 1 vùng + 1 trendline mỗi
+     phía, nét đậm hơn). Vùng khung lớn chọn trước; vùng khung nhỏ chồng hoặc cách vùng khung lớn ≤ dung sai gom vùng của
+     khung nhỏ (`tol_atr` × ATR) bị bỏ; trendline trùng (cùng phía, cùng hai điểm giá) giữ khung lớn.
+- Hiệu năng: `indicators.fractal_swings` viết lại dạng vector (kết quả giống hệt bản vòng lặp trên H1 19.730 nến, D1 dài,
+  dữ liệu có giá bằng nhau / NaN, swing 0–13; nhanh ~100 lần — backtest cũng nhanh hơn, không đổi lệnh). Lớp vẽ nhớ vùng /
+  trendline ứng viên theo (phương pháp, khung) tới khi dựng lại thị trường: mở khung đầu ~0,9 s, đổi khung 0,07–0,4 s.
+
+## 2026-12-13 — Lớp vẽ chỉ giữ vùng S/R quan trọng, bỏ vùng M15/H1 (giao diện, không đổi quy tắc bot)
+- Người dùng thấy lớp vẽ còn nhiều vùng nhiễu ở khung nhỏ; tiêu chí của người dùng: vùng quan trọng = lúc hình thành giá bật
+  mạnh, một thời gian sau giá mới quay lại chạm (khung swing). Đo trước khi áp (`research/zone_strength.py`, báo cáo
+  `docs/reports/zone-strength.md`): lọc theo số chạm + thử không tách được vùng thật khỏi vùng ngẫu nhiên ở khung nào; theo
+  phản ứng thì H4 đạt (bật ≥ 2 ATR & vắng ≥ 30 nến: giữ 63 % vs 56–59 % đối chứng, cả hai nửa), D1 không, W1 thiếu mẫu,
+  M15/H1 không (vùng đối chứng cũng giữ tốt khi vắng lâu).
+- `web.bot_overlays.sr.important: {depart_atr: 2.0, away_bars: 30, horizon: 20}` (`null` = không lọc) →
+  `sr_zones.zone_departure` (độ bật xa nhất sau các lần chạm, ATR) + `sr_zones.zone_absence` (số nến vắng vùng; đang trong
+  lượt quay lại thì tính tới lúc giá vừa tới để vùng không biến mất đúng lúc giá đang test). `chart_sr: {}` → không còn
+  vùng M15/H1; chart M15/H1 hiện vùng H4/D1/W1 (`context`).
+- Ảnh hưởng: lớp vẽ, bản đồ thị trường và vùng cản TP của phương án từ nét vẽ (cùng dùng `web.bot_overlays.sr`). Bot vào
+  lệnh / backtest không đổi.
+
+## 2026-12-13 — Thử vùng S/R quan trọng trong phương pháp (nghiên cứu, không đổi bot live)
+- Người dùng yêu cầu test luôn trên phương pháp vì bot dùng vùng S/R để vào lệnh. `sr_zones._snapshots` / `build_book` thêm
+  tuỳ chọn `important` (mặc định tắt; không bật → sổ vùng giống hệt bản cũ): mỗi nến xét lại vùng nào quan trọng (bật ≥
+  `depart_atr` × ATR lúc hình thành, giá vắng ≥ `away_bars` nến, đo trong `lookback`), hình dạng vùng + ATR tham chiếu
+  giữ như cũ. `zone_absence` viết lại dạng vector (giống hệt bản vòng lặp trên 4.000 ca ngẫu nhiên).
+- Backtest $100 (`research/experiments.py` imp_*, `docs/reports/zone-strength.md` mục 5): đủ tiêu chí lớp vẽ làm cả hai
+  bot kém đi (bớt vùng cản → lọt lệnh kém; swing mất gần hết lệnh sóng); chỉ bật ≥ 2 ATR: scalp kém, swing +23,7R / 10 năm
+  nhưng dồn vào 2020 và từ 2025 −3,0R → không áp.
+

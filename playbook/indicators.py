@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from numpy.lib.stride_tricks import sliding_window_view
 
 from structure.indicators import atr, ema, rsi
 
@@ -45,11 +46,12 @@ def fractal_swings(df: pd.DataFrame, left: int, right: int) -> tuple[np.ndarray,
     Swing ở vị trí s chỉ được biết khi nến s + right đã đóng.
     """
     h, l = df["high"].to_numpy(float), df["low"].to_numpy(float)
-    n = len(df)
+    n, width = len(df), left + right + 1
     is_high, is_low = np.zeros(n, bool), np.zeros(n, bool)
-    for s in range(left, n - right):
-        hs, ls = h[s - left:s + right + 1], l[s - left:s + right + 1]
-        others_h, others_l = np.delete(hs, left), np.delete(ls, left)
-        is_high[s] = h[s] > others_h.max()
-        is_low[s] = l[s] < others_l.min()
+    if n < width:
+        return is_high, is_low
+    others = np.r_[0:left, left + 1:width]  # vị trí các nến xung quanh trong cửa sổ (bỏ nến giữa)
+    hw, lw = sliding_window_view(h, width), sliding_window_view(l, width)  # hàng j = nến j … j + width − 1
+    is_high[left:n - right] = hw[:, left] > hw[:, others].max(axis=1)
+    is_low[left:n - right] = lw[:, left] < lw[:, others].min(axis=1)
     return is_high, is_low

@@ -8,6 +8,7 @@ from data.candles import normalize
 from journal.db import Journal
 from playbook.common import MarketData
 from web.services.bot_overlays import (chart_market, chart_structure, ichimoku_lines, key_channels, key_trendlines,
+                                       layered_zones, zone_candidates,
                                        key_zones, setups)
 from tests.test_tl_scales import P, Data, _frame
 
@@ -124,3 +125,67 @@ def test_key_zones_skip_zones_inside_excluded_price_ranges():
     lo, hi = zones[0]["low"], zones[0]["high"]
     kept = key_zones(data, sr, 5, 10, [(lo, hi)])
     assert all(z["high"] < lo or z["low"] > hi for z in kept)
+
+
+def _mirror(df: pd.DataFrame, k: float = 500.0) -> pd.DataFrame:
+    """Lật giá (k − giá): kênh tăng thành kênh giảm."""
+    out = df.copy()
+    out["open"], out["close"], out["high"], out["low"] = k - df["open"], k - df["close"], k - df["low"], k - df["high"]
+    return out
+
+
+def test_trendlines_follow_drawing_rules_rising_lows_only_with_parallel_channel():
+    tls = {**P, "swings": [3]}
+    ov = {"extend_bars": 10, "lines_each_side": 1, "broken_near_atr": 50,
+          "trendline_rules": {"any_slope": False, "channel_min_touches": 2}}
+    up = [x for x in key_trendlines(Data(_channel()), tls, ov) if x["state"] == "active"]
+    support = [x for x in up if x["side"] == 1]
+    assert support and support[0]["points"][1][1] > support[0]["points"][0][1]   # nối đáy cao dần
+    ch = support[0]["channel"]
+    assert ch and ch["offset"] > 0 and ch["touches"] >= 2 and len(ch["marks"]) == ch["touches"]  # kênh qua các đỉnh
+    down = key_trendlines(Data(_mirror(_channel())), tls, ov)
+    assert not [x for x in down if x["side"] == 1]                    # đáy thấp dần → không có đường nối đáy
+    assert [x for x in down if x["side"] == -1 and x["state"] == "active"]  # đỉnh thấp dần → đường nối đỉnh
+    loose = key_trendlines(Data(_mirror(_channel())), tls, {**ov, "trendline_rules": {"any_slope": True}})
+    assert [x for x in loose if x["side"] == 1]                        # luật cũ của bot: mọi độ dốc
+
+
+def test_chart_structure_adds_higher_timeframe_zones_first_and_their_trendlines():
+    df = _frame()
+    data = _market({"M15": df, "H1": df, "H4": df})
+    params = {"swing": 3, "lookback": 300, "max_age": None}
+    sr = {"timeframes": {"H4": params}, "atr": 14, "tol_atr": 0.5, "min_touches": 2, "basis": "close", "test_atr": 0.1}
+    oc = {"extend_bars": 10, "lines_each_side": 1, "broken_near_atr": 50, "zones_each_side": 2, "chart_max_bars": 500,
+          "chart_sr": {"H1": params}, "context": {"timeframes": ["H4", "D1"], "zones_each_side": 1, "lines_each_side": 1}}
+    out = chart_structure(data, sr, P, None, oc, "H1")
+    zones = out["sr"]
+    assert {z["tf"] for z in zones} == {"H1", "H4"} and zones[0]["tf"] == "H4"   # khung lớn trước; D1 không có nến → bỏ
+    assert all("tests" in z and "first" not in z for z in zones)
+    assert not [(a, b) for i, a in enumerate(zones) for b in zones[i + 1:]       # vùng khung nhỏ chồng vùng khung lớn → bỏ
+                if a["low"] <= b["high"] and b["low"] <= a["high"]]
+    assert {x["tf"] for x in out["trendlines"]} == {"H4"}  # nến H1 = H4 ở đây → đường trùng, giữ khung lớn
+    alone = chart_structure(data, sr, P, None, {**oc, "context": None}, "H1")
+    assert {z["tf"] for z in alone["sr"]} == {"H1"} and {x["tf"] for x in alone["trendlines"]} == {"H1"}
+
+
+def test_layered_zones_drop_lower_timeframe_zone_within_merge_gap_of_higher_one():
+    def z(tf, lo, hi):
+        return {"tf": tf, "low": lo, "high": hi}
+    cands = {"H4": [z("H4", 100, 102)], "H1": [z("H1", 103, 104), z("H1", 110, 111), z("H1", 90, 91)]}
+    out = layered_zones(cands, {"H4": 1, "H1": 2}, 95.0, {}, {"H1": 2.0})
+    assert [(x["tf"], x["low"], x["role"]) for x in out] == [("H4", 100, "resistance"), ("H1", 110, "resistance"),
+                                                             ("H1", 90, "support")]  # H1 103 cách vùng H4 1 ≤ 2 → gộp
+
+
+def test_zone_candidates_keep_only_important_zones_strong_departure_and_long_absence():
+    df = _frame()
+    tc = {"swing": 3, "lookback": 300, "max_age": None}
+    sr = {"atr": 14, "tol_atr": 0.5, "min_touches": 2, "basis": "close", "test_atr": 0.1}
+    zones = zone_candidates(df, "H4", tc, sr, 10)
+    assert zones and all("depart" in z and "absent" in z for z in zones)
+    imp = {"depart_atr": 0.0, "away_bars": 0, "horizon": 20}
+    assert zone_candidates(df, "H4", tc, {**sr, "important": imp}, 10) == zones  # ngưỡng 0 → giữ hết
+    top = max(z["depart"] for z in zones)
+    strong = zone_candidates(df, "H4", tc, {**sr, "important": {**imp, "depart_atr": top - 0.05}}, 10)
+    assert strong and len(strong) < len(zones) and all(z["depart"] >= top - 0.1 for z in strong)
+    assert zone_candidates(df, "H4", tc, {**sr, "important": {**imp, "away_bars": 10**6}}, 10) == []

@@ -38,8 +38,8 @@ export interface Shape {
   tag?: LevelTag;
   /** Khung chart lúc vẽ (bot lập phương án từ nét vẽ trên khung này). */
   tf?: string;
-  /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn. */
-  marks?: { t: number; p: number; text?: string; below?: boolean }[];
+  /** Điểm đánh dấu (vd các lần chạm đỉnh/đáy) vẽ vòng tròn + nhãn; kind "test" = lần thử vùng, vẽ dấu ×. */
+  marks?: { t: number; p: number; text?: string; below?: boolean; kind?: "test" }[];
 }
 
 /** Nét `labelRight`: đoạn kéo dài qua nến cuối (px) trước nhãn mô tả. */

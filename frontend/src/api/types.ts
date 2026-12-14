@@ -188,13 +188,16 @@ export interface ReviewChartData {
 
 /** Lớp vẽ của bot trên chart chính (GET /api/bot-overlays). Thời gian: Unix giây UTC. */
 export interface BotTouch { t: number; p: number; kind?: "high" | "low" }
+/** tests = lần "thử": râu xuyên qua mép vùng rồi nến đóng cửa quay lại (vùng mạnh hơn). */
 export interface BotZone {
   tf: string; low: number; high: number; role: "resistance" | "support" | "inside";
-  touches: BotTouch[]; start: number; extend_to: number;
+  touches: BotTouch[]; tests?: BotTouch[]; start: number; extend_to: number;
 }
+/** channel = đường kênh song song (offset = giá kênh − giá trendline) qua đỉnh / đáy xa nhất. */
 export interface BotTrendline {
   tf: string; swing: number; side: number; state: "active" | "broken"; touches: number;
   points: [number, number][]; extend_to: number; marks: BotTouch[];
+  channel?: { offset: number; touches: number; marks: BotTouch[] } | null;
 }
 /** Kênh giá tích lũy ngắn hạn (mẫu hình hai cạnh của bot) trên khung chart; range = khoảng giá đã bỏ vùng S/R. */
 export interface BotChannel {

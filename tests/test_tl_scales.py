@@ -49,3 +49,17 @@ def test_long_support_break_then_retest_gives_sell_with_long_line():
     o = orders[0]
     assert o.direction == Direction.SELL and o.key.startswith("t:tl_retest@H4:") and o.sl_dist > 0
     assert o.meta["edges"] and "phá trendline H4" in o.reasons[0]
+
+
+def test_max_slope_drops_steep_lines_and_channel_width_finds_parallel_edge():
+    from playbook import indicators as ind
+    from playbook.trendlines import LineRules, build, channel_width
+    df = _frame()
+    loose = build(df, 3, LineRules(3, 0.3, 99, 12), 0.2, 14)
+    assert loose.breaks  # đường đáy tăng 0.1/nến bị phá
+    line = loose.breaks[0].line
+    atr = float(ind.atr(df, 14).iat[line.i2])
+    steep = LineRules(3, 0.3, 99, 12, max_slope_atr=0.5 * abs(line.slope) / atr)
+    assert not build(df, 3, steep, 0.2, 14).breaks  # mọi đường đáy ở đây dốc hơn ngưỡng → không vẽ
+    width = channel_width(df.iloc[:110].reset_index(drop=True), line, 1, 3, 0.3 * atr, 2)
+    assert width is not None and 6 < width < 12  # biên dưới–trên của dao động ±4 quanh đường + 5, râu ±1

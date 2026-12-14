@@ -149,17 +149,23 @@ function touchMarks(touches: BotOverlays["sr"][number]["touches"]) {
   });
 }
 
-/** Vùng S/R quan trọng (dải ngang từ lần chạm đầu, đánh dấu từng đỉnh/đáy), trendline quan trọng nhất mỗi phía
- *  (liền: còn hiệu lực; đứt: đã phá, giá đang retest) + cạnh mẫu hình các setup đã quét. */
+/** Vùng / trendline của khung lớn hơn khung chart (Active Trading Lớp 14: khung lớn quyết định) vẽ đậm hơn. */
+const higherTf = (bot: BotOverlays, tf: string) => !!bot.tf && (TF_SECONDS[tf] ?? 0) > (TF_SECONDS[bot.tf] ?? 0);
+
+/** Vùng S/R quan trọng (dải ngang từ lần chạm đầu, đánh dấu từng đỉnh/đáy, × = lần thử: râu xuyên rồi đóng cửa quay
+ *  lại), trendline quan trọng nhất mỗi phía (liền: còn hiệu lực; đứt: đã phá, giá đang retest) kèm đường kênh song song
+ *  (chấm), khung lớn đậm hơn + cạnh mẫu hình các setup đã quét. */
 function botShapes(bot: BotOverlays | undefined, ov: Record<Overlay, boolean>): Shape[] {
   if (!bot) return [];
   const out: Shape[] = [];
   if (ov.sr) {
     bot.sr.forEach((z, i) => {
       const role = ROLE[z.role];
+      const tests = z.tests ?? [];
       out.push({ id: `sr${i}`, kind: "zone", role: "bot", points: [{ t: z.start, p: z.high }, { t: z.extend_to, p: z.low }],
-        text: `${role.name} ${z.tf} · ${z.touches.length} chạm`, marks: touchMarks(z.touches), labelRight: true,
-        style: { color: role.color, width: 1.5 } });
+        text: `${role.name} ${z.tf} · ${z.touches.length} chạm${tests.length ? ` · ${tests.length} thử` : ""}`,
+        marks: [...touchMarks(z.touches), ...tests.map((m) => ({ t: m.t, p: m.p, kind: "test" as const }))],
+        labelRight: true, style: { color: role.color, width: higherTf(bot, z.tf) ? 2.5 : 1.5 } });
     });
     (bot.channels ?? []).forEach((c, i) => c.edges.forEach((e, j) => out.push({
       id: `ch${i}_${j}`, kind: "trend", role: "bot", points: e.points.map(([t, p]) => ({ t, p })), extendTo: e.extend_to,
@@ -169,13 +175,23 @@ function botShapes(bot: BotOverlays | undefined, ov: Record<Overlay, boolean>): 
     })));
   }
   if (ov.trendlines) {
-    bot.trendlines.forEach((l, i) => out.push({
-      id: `tl${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p })), extendTo: l.extend_to,
-      text: `Trendline ${l.tf} · ${l.touches} chạm${l.state === "broken" ? " · đã phá, retest" : ""}`, labelRight: true,
-      marks: l.marks.map((m) => ({ t: m.t, p: m.p })),
-      style: { color: l.side > 0 ? LINE_COLOR.support : LINE_COLOR.resistance, width: 2,
-        dash: l.state === "broken" ? "6 4" : undefined },
-    }));
+    bot.trendlines.forEach((l, i) => {
+      const color = l.side > 0 ? LINE_COLOR.support : LINE_COLOR.resistance;
+      const width = higherTf(bot, l.tf) ? 3 : 2;
+      out.push({
+        id: `tl${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p })), extendTo: l.extend_to,
+        text: `Trendline ${l.tf} · ${l.touches} chạm${l.state === "broken" ? " · đã phá, retest" : ""}`, labelRight: true,
+        marks: l.marks.map((m) => ({ t: m.t, p: m.p })),
+        style: { color, width, dash: l.state === "broken" ? "6 4" : undefined },
+      });
+      const ch = l.channel;
+      if (ch) out.push({  // cạnh kênh song song: màu phía đối diện (kênh tăng → cạnh trên là kháng cự)
+        id: `tlc${i}`, kind: "trend", role: "bot", points: l.points.map(([t, p]) => ({ t, p: p + ch.offset })),
+        extendTo: l.extend_to, text: `Kênh ${l.tf} · ${ch.touches} chạm`, labelRight: true,
+        marks: ch.marks.map((m) => ({ t: m.t, p: m.p })),
+        style: { color: l.side > 0 ? LINE_COLOR.resistance : LINE_COLOR.support, width: width - 0.5, dash: "2 4" },
+      });
+    });
   }
   if (ov.setups) {
     bot.setups.forEach((s) => s.edges.forEach(([t1, p1, t2, p2], j) => out.push({

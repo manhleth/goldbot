@@ -152,8 +152,8 @@ web:
     history_days: 400                # nến M15 để dựng vùng/trendline (như signal_days của bot)
     cache_seconds: 300               # vùng/trendline chỉ đổi khi có nến H4/D1 mới
     extend_bars: 12                  # kéo dài vùng / đường đang hiệu lực thêm N nến khung của nó về bên phải
-    zones_each_side: 2               # số vùng S/R gần nhất vẽ mỗi phía (kháng cự trên, hỗ trợ dưới)
-    lines_each_side: 1               # số trendline quan trọng nhất mỗi phía (nối đáy / nối đỉnh)
+    zones_each_side: 2               # số vùng S/R gần nhất vẽ mỗi phía (kháng cự trên, hỗ trợ dưới) của khung chart
+    lines_each_side: 1               # số trendline quan trọng nhất mỗi phía (nối đáy / nối đỉnh) của khung chart
     broken_near_atr: 1.5             # đường đã phá chỉ vẽ khi giá đang cách đường ≤ N × ATR (đang retest)
     setups_limit: 300                # số tín hiệu gần nhất vẽ cạnh mẫu hình
     ichimoku_bars: 600               # số nến khung Ichimoku (H4) gần nhất vẽ Tenkan/Kijun/mây
@@ -167,11 +167,24 @@ web:
       atr: 14
       tol_atr: 0.5
       min_touches: 2
+      basis: close                   # đỉnh/đáy vùng theo giá đóng cửa (biểu đồ đường, bớt nhiễu râu — Active Trading Lớp 1); wick = râu
+      test_atr: 0.1                  # râu xuyên qua mép vùng ≥ N × ATR rồi nến đóng cửa quay lại = 1 lần "thử" (chỉ hiển thị); null = không đếm
+      important:                     # chỉ vẽ vùng quan trọng (người dùng 2026-12-13): lúc hình thành bật mạnh, giá vắng một thời gian rồi mới quay lại
+        depart_atr: 2.0              # sau lần chạm giá rời vùng ≥ N × ATR trong `horizon` nến (lấy lần bật mạnh nhất)
+        away_bars: 30                # giá vắng vùng ≥ N nến (khung của vùng) trước lượt quay lại; đang trong lượt thì tính tới lúc giá vừa tới
+        horizon: 20                  # đo XAU H4 (docs/reports/zone-strength.md): giữ giá 63% vs 56–59% đối chứng; D1/W1 chưa chứng minh; null = không lọc
+    trendline_rules:                 # ghi đè `tl_scales.rules` của bot khi vẽ (Active Trading Lớp 1; bot vào lệnh không đổi)
+      any_slope: false               # đường nối đáy chỉ đi lên (đáy cao dần), nối đỉnh chỉ đi xuống (đỉnh thấp dần)
+      max_slope_atr: 0.15            # bỏ đường dốc hơn N × ATR mỗi nến — đo XAU H1/H4/D1: dốc > 0,15 gãy sau trung vị 6–8 nến, ≤ 0,1 ~13 nến
+      channel_min_touches: 2         # đường kênh song song qua đỉnh (đáy) xa nhất, cần ≥ N đỉnh (đáy) chạm; 99 = không vẽ kênh
+    context:                         # khung lớn hơn khung chart vẽ thêm (Lớp 14: giá khựng ở khung nhỏ vì chạm S/R / kênh khung lớn)
+      timeframes: [H4, D1, W1]       # vùng khung lớn thắng khi chồng vùng khung nhỏ; trống = chỉ vẽ khung chart
+      zones_each_side: 1             # số vùng gần nhất mỗi phía của mỗi khung lớn
+      lines_each_side: 1             # số trendline mỗi phía của mỗi khung lớn
     follow_chart_tf: true            # vùng S/R + trendline tính lại trên đúng khung chart đang xem (false = gộp các khung bot dùng)
     chart_max_bars: 3000             # số nến gần nhất của khung chart dùng để dò vùng/trendline (khung nhỏ vẫn nhanh)
-    chart_sr:                        # tham số vùng cho khung chart chưa có trong `sr.timeframes` (khung < M15 dùng nến M15)
-      H1: { swing: 3, lookback: 300, max_age: 180 }
-      M15: { swing: 3, lookback: 300, max_age: 180 }
+    chart_sr: {}                     # tham số vùng cho khung chart chưa có trong `sr.timeframes`, vd H1: { swing: 3, lookback: 300, max_age: 180 }.
+                                     # Trống từ 2026-12-13: vùng M15/H1 không giữ giá hơn mức ngẫu nhiên ở mọi phép đo → chart nhỏ chỉ hiện vùng H4/D1/W1
     channels:                        # giá tích lũy trong kênh ngắn hạn (mẫu hình hai cạnh của bot, `patterns.window_bars` nến)
       count: 1                       # → vẽ N kênh rõ nhất (đang chứa giá / vừa phá còn retest), bỏ vùng S/R trong khoảng giá kênh
       shapes: [channel, wedge, triangle]   # biên song song / hội tụ (loe = biên nới rộng, không phải tích lũy)
