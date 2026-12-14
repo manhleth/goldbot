@@ -402,7 +402,7 @@ class OneBot:
         separate = set(p.get("separate_groups") or ())
         group = order.meta.get("group")
         shared = [tk for tk in positions if groups.get(tk) not in separate]
-        if group not in separate and len(shared) >= p["max_positions"]:
+        if group not in separate and len(shared) >= bot_settings.max_positions(self._journal, p["max_positions"]):
             return "max_open_trades"
         cap = (p.get("group_limits") or {}).get(group) if group else None
         if cap is not None and sum(g == group for g in groups.values()) >= cap:

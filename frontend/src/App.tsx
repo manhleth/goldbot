@@ -6,6 +6,7 @@ import { NavRail } from "./components/layout/NavRail";
 import { Panel } from "./components/layout/Panel";
 import { TopBar } from "./components/layout/TopBar";
 import { TradesTable } from "./components/trades/TradesTable";
+import { LinesPage } from "./pages/LinesPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ReversalPage } from "./pages/ReversalPage";
 import { StatsPage } from "./pages/StatsPage";
@@ -19,6 +20,7 @@ const PAGES: Record<Page, () => ReactNode> = {
   signals: () => <StatsPage />,  // trang cũ (giá trị đã lưu trong trình duyệt) → tín hiệu nằm dưới Thống kê
   stats: () => <StatsPage />,
   reversal: () => <ReversalPage />,
+  lines: () => <LinesPage />,
   telegram: () => <TelegramPage />,
   backtest: () => <Panel title="Backtest"><BacktestPanel /></Panel>,
   config: () => <Panel title="Cấu hình"><ConfigPanel /></Panel>,

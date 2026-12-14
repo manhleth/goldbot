@@ -318,6 +318,12 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - Lớp vẽ của bot (vùng S/R + trendline) tính theo khung chart đang xem (`web.bot_overlays.follow_chart_tf`,
   `bot_overlays.chart_structure`); Ichimoku / cạnh setup vẫn theo khung của bot. Khung M15–H4 đang / vừa tích lũy trong
   kênh (`bot_overlays.key_channels`, `web.bot_overlays.channels`) → vẽ kênh, bỏ vùng S/R trong kênh (chỉ hiển thị).
+  Tắt từ 2026-12-14 (`channels.timeframes: []`): cạnh kênh M15/H1/H4 không giữ giá hơn đường ngẫu nhiên, kể cả kênh gọn +
+  phản ứng tốt (`research/channel_quality.py`, `docs/reports/channel-quality.md`).
+- Trang "Kênh & trendline" (2026-12-14, `pages/LinesPage.tsx`, `web/services/line_replay.py`, `web.line_replay`,
+  logic `playbook/line_events.py`): mọi kênh / trendline H1/H4 từ 2025 như lúc bot vẽ + GIỮ / PHÁ sau đó, để người dùng
+  kiểm chứng + nhận xét (scope `line:<id>`). Khi người dùng nhờ xem nhận xét kênh/trendline: `python main.py reviews`
+  (mục cuối), tìm lỗi lặp lại → quy tắc vẽ xác định → đo lại bằng research/channel_quality.py trước khi áp dụng.
 - Cách vẽ theo Active Trading Lớp 1 + 14 (2026-12-11, chỉ lớp vẽ / bản đồ thị trường / TP phương án nét vẽ; bot vào lệnh
   không đổi): vùng theo giá đóng cửa (`sr.basis`), đếm lần "thử" (`sr.test_atr`, dấu ×), trendline nối đáy chỉ đi lên /
   nối đỉnh chỉ đi xuống, bỏ đường dốc > 0,15 ATR/nến, kèm đường kênh song song (`trendline_rules`), khung lớn H4/D1/W1

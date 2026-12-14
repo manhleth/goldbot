@@ -222,6 +222,13 @@ def chart_market(data: MarketData, sr: dict, tf: str, max_bars: int) -> tuple[st
     return tf, MarketData({data.base: data.frame(data.base), tf: frame}, data.timezone, data.point, data.base)
 
 
+def channel_params(pc: dict, cc: dict, tf: str) -> tuple[dict, int]:
+    """(tham số mẫu hình, cỡ swing) để dựng kênh của lớp vẽ trên khung `tf`: mẫu hình của bot + `channels.patterns`."""
+    p = {**pc, **(cc.get("patterns") or {}), "wedge": True, "channel_break": None}  # chỉ để vẽ: gọi đúng tên nêm, không bỏ cú phá
+    swing = (pc["swing"] or {}).get(tf, cc["swing"]) if isinstance(pc["swing"], dict) else pc["swing"]
+    return p, swing
+
+
 def key_channels(df: pd.DataFrame, tf: str, pc: dict, cc: dict, retest: dict, extend_bars: int) -> list[dict]:
     """Giá tích lũy trong kênh ngắn hạn (người dùng 2026-12-11: đi ngang biên hẹp thì vẽ kênh, vùng S/R trong đó nhiễu và
     yếu): mẫu hình hai cạnh của bot (playbook/patterns — kênh song song, nêm, tam giác, loe; trong `window_bars` nến) trên
@@ -230,8 +237,7 @@ def key_channels(df: pd.DataFrame, tf: str, pc: dict, cc: dict, retest: dict, ex
     nến cuối trong kênh (bỏ vùng S/R nằm trong)."""
     if len(df) < 2:
         return []
-    p = {**pc, **(cc.get("patterns") or {}), "wedge": True, "channel_break": None}  # chỉ để vẽ: gọi đúng tên nêm, không bỏ cú phá
-    swing = (pc["swing"] or {}).get(tf, cc["swing"]) if isinstance(pc["swing"], dict) else pc["swing"]
+    p, swing = channel_params(pc, cc, tf)
     last = len(df) - 1
     shapes = set(cc["shapes"])
     cands = [(x.edges, x.shape, "active", last + 1, last + extend_bars, x.atr) for x in pending(df, p, swing)

@@ -375,3 +375,20 @@ def test_limit_reason_wins_over_guard(tmp_path):
     bot._engine.p = {**bot._engine.p, "max_positions": 0}
     bot._enter(None, T, T, GuardBlock("spread_wide", "spread 80 point > 40"))
     assert journal.inserted[0]["reject_reason"] == "max_open_trades" and bot._pending() == []
+
+
+def test_max_positions_set_on_web_overrides_playbook(tmp_path):
+    from execution import bot_settings
+    broker, engine, journal = FakeBroker(), FakeEngine(), KVJournal()
+    engine.p = {**engine.p, "max_positions": 1}
+    bot = _bot(broker, FakeStore([{"ticket": 1, "status": "open", "meta": "{}"}]), engine, journal=journal)
+    bot._stop_file = tmp_path / "STOP"
+    broker.open[1] = SimpleNamespace(ticket=1, price_open=3600.0, sl=3570.0)
+    assert bot._limit_reason(T, _order(Direction.BUY)) == "max_open_trades"
+    bot_settings.save(journal, None, None, T, positions=2)                       # đặt tay trên web: 2 lệnh
+    assert bot_settings.max_positions(journal, 1) == 2
+    assert bot._limit_reason(T, _order(Direction.BUY)) is None
+    bot_settings.save(journal, None, None, T)                                    # về mặc định → playbook
+    assert bot._limit_reason(T, _order(Direction.BUY)) == "max_open_trades"
+    with pytest.raises(ValueError):
+        bot_settings.save(journal, None, None, T, positions=0)

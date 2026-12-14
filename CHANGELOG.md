@@ -937,3 +937,24 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
 - **Áp dụng cho bot swing live** (người dùng quyết định dù không đạt tiêu chí: tự điều chỉnh xu hướng bằng tay sớm hơn bot):
   `one_swing_wave_tp` thêm `patterns.neck_anchor` + `tl_bounce.anchor` = {max_wick 0.5, min_body 0.25}. Bot ngày và các
   cấu hình so sánh không đổi. Theo dõi: bật trendline H2 mất phần lớn lệnh (129 → 36 trong backtest).
+
+## 2026-12-14 — Tắt vẽ kênh giá trên chart (chỉ hiển thị, bot không đổi)
+- Người dùng: kênh H1 nhiễu; kênh thỏa mãn = giá gọn trong kênh + phản ứng tốt ở cạnh. Đo trước rồi quyết
+  (`research/channel_quality.py`, `docs/reports/channel-quality.md`): kênh M15/H1/H4 của lớp vẽ giữ giá 47–50 % so với
+  49–52 % của đường ngẫu nhiên cùng dốc; nhóm gọn / phản ứng tốt / thỏa mãn cũng không hơn → không nhóm nào đạt.
+- `web.bot_overlays.channels.timeframes: []` (trước [M15, H1, H4]); vùng S/R trong khoảng giá kênh không còn bị ẩn.
+
+## 2026-12-14 — Trang "Kênh & trendline": kiểm chứng đường bot vẽ trong quá khứ (chỉ hiển thị)
+- Người dùng muốn tự kiểm chứng độ chính xác kênh giá + trendline từ 2025 trên H1/H4. Menu "Kênh & trendline"
+  (`frontend/src/pages/LinesPage.tsx`, API `/api/lines`, `web/services/line_replay.py`, cấu hình `web.line_replay`):
+  mọi kênh (mẫu hình hai cạnh như lớp vẽ) + trendline (`tl_scales` của bot swing, luật vẽ `trendline_rules`) xuất hiện từ
+  `since`, mỗi đường như lúc bot vẽ (nhân quả) + nến sau đó, nhãn GIỮ / PHÁ ở mỗi lần giá chạm cạnh, cờ gọn / bật tốt;
+  lọc theo loại / kết quả / chất lượng; vẽ + nhận xét (Vẽ đúng / Vẽ sai + lỗi) lưu scope `line:<id>`, xuất ở
+  `python main.py reviews` mục "Nhận xét kênh / trendline".
+- Logic đo dùng chung với nghiên cứu: `playbook/line_events.py` (research/channel_quality.py chuyển sang dùng, kết quả H4
+  không đổi). Bot vào lệnh không đổi.
+
+## 2026-12-14 — Chỉnh số lệnh mở tối đa của bot trên giao diện
+- Nút chỉnh của thẻ bot thêm "Số lệnh mở tối đa" (1–20, trống = `max_positions` trong playbook.yaml), lưu kv
+  `max_positions` của journal bot (`execution/bot_settings.py`); bot đọc lại mỗi lần xét lệnh mới (không cần khởi động
+  lại). Chỉ tính nhóm lệnh chính; nhóm suất riêng (lệnh sóng, Ichimoku) vẫn theo `group_limits`.

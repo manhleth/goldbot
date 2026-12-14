@@ -1,6 +1,6 @@
 import { Stack, Tooltip, UnstyledButton } from "@mantine/core";
 import {
-  IconArrowsExchange, IconBrandTelegram, IconChartBar, IconFlask, IconLayoutDashboard, IconListDetails, IconSettings, IconTerminal2,
+  IconArrowsExchange, IconBrandTelegram, IconChartBar, IconChartLine, IconFlask, IconLayoutDashboard, IconListDetails, IconSettings, IconTerminal2,
   type Icon,
 } from "@tabler/icons-react";
 import { useUi, type Page } from "../../state/ui";
@@ -10,6 +10,7 @@ const ITEMS: { page: Page; label: string; icon: Icon }[] = [
   { page: "trades", label: "Lệnh", icon: IconListDetails },
   { page: "stats", label: "Thống kê & tín hiệu", icon: IconChartBar },
   { page: "reversal", label: "Đảo chiều", icon: IconArrowsExchange },
+  { page: "lines", label: "Kênh & trendline", icon: IconChartLine },
   { page: "telegram", label: "Kênh Telegram", icon: IconBrandTelegram },
   { page: "backtest", label: "Backtest", icon: IconFlask },
 ];

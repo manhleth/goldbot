@@ -108,3 +108,30 @@ def plans_section(rows: list[dict], stats: dict[str, dict]) -> str:
                      f"mức {r['level']:.2f} SL {r['sl']:.2f} TP {r['tp']:.2f} → {res}; bạn {VERDICT_TEXT[r['verdict']]}"
                      + (f": {r['note']}" if r["note"] else ""))
     return "\n".join(lines)
+
+
+LINE_PREFIX = "line:"   # scope nhận xét trang "Kênh & trendline"
+
+
+def lines_section(rows: list[dict], cfg: dict, roles: list[dict]) -> str:
+    """Nhận xét kênh / trendline (trang "Kênh & trendline"): kết luận, lỗi, từng đường kèm GIỮ / PHÁ bot đo."""
+    if not rows:
+        return ""
+    verdicts, errors, role = _labels(cfg["verdicts"]), _labels(cfg["error_tags"]), _labels(roles)
+    out = ["", f"# Nhận xét kênh / trendline ({len(rows)})", ""]
+    out += _counts("Kết luận", Counter(r["verdict"] or "none" for r in rows), {**verdicts, "none": "Chưa xét"})
+    out += _counts("Lỗi", Counter(e for r in rows for e in r["errors"] or []), errors)
+    out += ["## Chi tiết", ""]
+    for r in rows:
+        s = r["snapshot"] or {}
+        out.append(f"### {s.get('line_kind', '?')} {s.get('shape', '')} {s.get('tf', '')} · vẽ {_when(s['time']) if s.get('time') else '?'}")
+        out.append(f"- Bot đo: {s.get('holds', 0)} GIỮ / {s.get('fails', 0)} PHÁ · gọn {s.get('clean')} · phản ứng tốt "
+                   f"{s.get('reacted')} · {s.get('state')}")
+        out.append(f"- Kết luận: {verdicts.get(r['verdict'], 'Chưa xét')}")
+        if r["errors"]:
+            out.append(f"- Lỗi: {', '.join(errors.get(e, e) for e in r['errors'])}")
+        if r["note"]:
+            out.append(f"- Ghi chú: {r['note']}")
+        out += [f"- Nét vẽ: {_shape_line(x, role)}" for x in r["shapes"] or []]
+        out.append("")
+    return "\n".join(out)

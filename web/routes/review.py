@@ -93,13 +93,16 @@ def get_annotation(scope: str, state: AppState = Depends(get_state)) -> dict:
         return store.get(scope) or {"scope": scope, "shapes": [], "verdict": None, "errors": [], "note": None}
 
 
+SNAPSHOT_KINDS = {"reversal", "line"}  # tín hiệu đảo chiều, kênh / trendline
+
+
 @router.put("/review/{scope:path}")
 def save_annotation(scope: str, body: Annotation, state: AppState = Depends(get_state)) -> dict:
     values = body.model_dump(exclude_unset=True, exclude={"item"})
     if "shapes" in values:
         values["shapes"] = [s.model_dump() for s in body.shapes or []]
-    if body.item and body.item.get("kind") == "reversal":
-        values["snapshot"] = {**(body.item.get("snapshot") or {}), "kind": "reversal", "mode": body.item.get("mode")}
+    if body.item and body.item.get("kind") in SNAPSHOT_KINDS:  # không nằm trong journal: giao diện gửi kèm tóm tắt
+        values["snapshot"] = {**(body.item.get("snapshot") or {}), "kind": body.item["kind"], "mode": body.item.get("mode")}
     elif body.item:
         item = _item(state, body.item["kind"], body.item["mode"], int(body.item["key"]))
         values["snapshot"] = {**snapshot(item, body.item["kind"]), "mode": body.item["mode"]}

@@ -4,7 +4,7 @@ import type { Source } from "../api/client";
 /** sr / trendlines / setups / ichimoku / entries = lớp vẽ của bot (phương pháp ONE); smc = chỉ báo SMC (chỉ xem);
  *  fvg / ob / swings = phân tích cũ. */
 export type Overlay = "ema" | "sr" | "trendlines" | "ichimoku" | "entries" | "smc" | "fvg" | "ob" | "swings" | "setups" | "trades" | "news";
-export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "reversal" | "telegram" | "backtest" | "config" | "logs";
+export type Page = "overview" | "chart" | "trades" | "signals" | "stats" | "reversal" | "lines" | "telegram" | "backtest" | "config" | "logs";
 
 interface UiState {
   page: Page;

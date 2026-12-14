@@ -190,7 +190,8 @@ web:
     channels:                        # giá tích lũy trong kênh ngắn hạn (mẫu hình hai cạnh của bot, `patterns.window_bars` nến)
       count: 1                       # → vẽ N kênh rõ nhất (đang chứa giá / vừa phá còn retest), bỏ vùng S/R trong khoảng giá kênh
       shapes: [channel, wedge, triangle]   # biên song song / hội tụ (loe = biên nới rộng, không phải tích lũy)
-      timeframes: [M15, H1, H4]      # khung ngắn hạn; W1/D1 giữ vùng S/R lớn
+      timeframes: []                 # trống = không vẽ kênh (2026-12-14: kênh M15/H1/H4 không giữ giá hơn đường ngẫu nhiên,
+                                     # kể cả kênh gọn + phản ứng tốt — docs/reports/channel-quality.md). Trước: [M15, H1, H4]
       patterns:                      # ghi đè tham số mẫu hình của bot chỉ khi vẽ kênh
         max_pivots: 12               # đủ đỉnh/đáy cho kênh ~80 nến
         anchor: { max_wick: 0.5, min_body: 0.25 }   # cạnh kênh không neo vào nến râu dài / thân bé (như `trendline_rules.anchor`)
@@ -238,6 +239,31 @@ web:
     max_hold_bars: 120      # đã vào quá N nến chưa chạm SL/TP → thoát ở giá đóng cửa
     learn_min_done: 5       # cần ≥ N phương án cùng loại đã kết thúc mới đánh giá tốt / xấu
     history_limit: 20       # số phương án cũ hiển thị
+  line_replay:              # trang "Kênh & trendline": kiểm chứng kênh / trendline bot vẽ trong quá khứ (chỉ hiển thị)
+    method: one_swing_wave_tp        # phương pháp lấy tham số mẫu hình (kênh) + tl_scales (trendline), như lớp vẽ
+    timeframes: [H1, H4]
+    since: "2025-01-01"              # các đường xuất hiện từ ngày này
+    warmup_days: 60                  # nến làm nóng trước `since` (đủ cửa sổ mẫu hình H4)
+    cache_seconds: 900
+    pad_before: 40                   # số nến trước điểm neo đầu trên chart
+    pad_after: 30                    # số nến sau lúc kết thúc theo dõi
+    max_bars: 600
+    rules:                           # GIỮ / PHÁ như research/channel_quality.py (docs/reports/channel-quality.md)
+      horizon: 20                    # GIỮ = trong N nến sau lần chạm giá bật ≥ bounce_atr × ATR trước khi đóng cửa phá cạnh
+      bounce_atr: 1.0
+      fwd: 30                        # theo dõi tối đa N nến sau lúc vẽ (hoặc tới khi đường bị phá)
+      clean_atr: 0.3                 # kênh gọn: râu xuyên cạnh ≤ N × ATR
+    verdicts:
+      - { key: good, label: "Vẽ đúng" }
+      - { key: bad, label: "Vẽ sai" }
+      - { key: unsure, label: "Chưa chắc" }
+    error_tags:
+      - { key: wick_anchor, label: "Neo vào râu / nến xấu" }
+      - { key: noisy, label: "Giá nhiễu, không tôn trọng đường" }
+      - { key: missed_line, label: "Có đường rõ hơn bot bỏ sót" }
+      - { key: too_steep, label: "Đường quá dốc / quá thoải" }
+      - { key: wrong_touch, label: "Đếm chạm sai" }
+      - { key: wrong_label, label: "Nhãn GIỮ / PHÁ sai" }
   reversal_lab:             # trang "Đảo chiều": cùng xem/vẽ/nhận xét tín hiệu đảo chiều, so sánh cách trade
     default_method: one_swing_wave_tp  # phương pháp trong playbook.yaml có khối reversal.trade
     periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)

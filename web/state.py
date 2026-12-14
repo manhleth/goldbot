@@ -15,6 +15,7 @@ from web.services.drawing_plans import DrawingPlans
 from web.services.market_map import MarketMap
 from web.services.mt5_gateway import MT5Gateway
 from web.services.processes import ManagedProcess
+from web.services.line_replay import LineReplay
 from web.services.reversal_lab import ReversalLab
 
 
@@ -37,6 +38,7 @@ class AppState:
                                     lambda days, now: market_data(self.cfg, self.gateway, days, now))
         self.drawing_plans = DrawingPlans(self.cfg, self.root, self.market_map)
         self.reversal_lab = ReversalLab(self.cfg, self.gateway, self.root)
+        self.line_replay = LineReplay(self.cfg, self.gateway, self.root)
         self.news = NewsStore(self.cfg["news"]["db"])
 
     def journal(self, mode: str) -> Journal:

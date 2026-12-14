@@ -4,7 +4,7 @@ import {
   createChart, CrosshairMode, LineStyle, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { useReviewChart, useReviewOptions } from "../../api/hooks";
-import type { AnnotationItem, ReviewChartData, ReviewItem } from "../../api/types";
+import type { AnnotationItem, ReviewChartData, ReviewItem, ReviewOption } from "../../api/types";
 import { timeToLogical, logicalToTime, type Shape, type TimeAxis } from "../../lib/drawing";
 import { useShapeEditor, type ShapeEditor } from "../../state/shapeEditor";
 import { TF_SECONDS, TZ_OFFSET } from "../../lib/format";
@@ -107,7 +107,7 @@ function ReviewChart({ data, editor, colors, extraFixed, marks, leadBars = 10, f
     const markers: SeriesMarker<Time>[] = [];
     const buy = data.direction > 0;
     const entry = showBot ? snap(times, data.entry_time + TZ_OFFSET) : null;
-    if (entry) markers.push({ time: entry, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown",
+    if (entry && data.direction !== 0) markers.push({ time: entry, position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown",
       color: CHART.positive, text: buy ? "BUY" : "SELL" });
     const exit = showBot && data.exit_time ? snap(times, data.exit_time + TZ_OFFSET) : null;
     if (exit) markers.push({ time: exit, position: buy ? "aboveBar" : "belowBar", shape: "circle", color: "#ffeb3b",
@@ -146,11 +146,16 @@ interface WorkbenchProps {
   chartHeight?: number;
   /** Chú thích các nét bot riêng của trang (thêm vào dòng hướng dẫn). */
   legend?: string;
+  /** Kết luận / lỗi riêng của trang (mặc định: nhận xét lệnh). */
+  verdicts?: ReviewOption[];
+  errorTags?: ReviewOption[];
 }
 
 /** Vẽ lên chart + chọn kết luận / lỗi sai / ghi chú (tự lưu) để dạy lại quy tắc cho bot. */
-export function ReviewWorkbench({ scope, item, chart, extraFixed, marks, leadBars, focus, showBot, chartHeight, legend }: WorkbenchProps) {
-  const { data: options } = useReviewOptions();
+export function ReviewWorkbench({ scope, item, chart, extraFixed, marks, leadBars, focus, showBot, chartHeight, legend,
+  verdicts, errorTags }: WorkbenchProps) {
+  const { data: loaded } = useReviewOptions();
+  const options = loaded && { ...loaded, verdicts: verdicts ?? loaded.verdicts, error_tags: errorTags ?? loaded.error_tags };
   const annotation = useAnnotation(scope, item);
   const { update } = annotation;
   const save = useCallback((shapes: Shape[]) => update({ shapes }), [update]);

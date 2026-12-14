@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from web.routes import (backtest, bias, feeds, journal, market, news, overlays, review, reversals, settings,
+from web.routes import (backtest, bias, feeds, journal, lines, market, news, overlays, review, reversals, settings,
                         status)
 from web.state import AppState
 
@@ -30,7 +30,7 @@ def create_app(root: Path, config_path: Path) -> FastAPI:
 
     app = FastAPI(title="GoldBot", docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
     app.state.app_state = state
-    for module in (status, market, journal, backtest, news, settings, review, overlays, bias, feeds, reversals):
+    for module in (status, market, journal, backtest, news, settings, review, overlays, bias, feeds, reversals, lines):
         app.include_router(module.router)
     STATIC.mkdir(exist_ok=True)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

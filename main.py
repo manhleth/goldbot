@@ -256,10 +256,13 @@ def cmd_report(cfg: dict, args) -> int:
 def cmd_reviews(cfg: dict, args) -> int:
     from journal.drawing_plans import PlanStore
     from journal.reviews import ReviewStore
-    from stats.review_report import build, plans_section
+    from stats.review_report import LINE_PREFIX, build, lines_section, plans_section
 
     with ReviewStore(ROOT / cfg["review"]["db"]) as store:
-        text = build(store.reviewed(), cfg["review"])
+        rows = store.reviewed()
+    lines = [r for r in rows if r["scope"].startswith(LINE_PREFIX)]
+    text = build([r for r in rows if not r["scope"].startswith(LINE_PREFIX)], cfg["review"])
+    text += lines_section(lines, cfg["web"]["line_replay"], cfg["review"]["roles"])
     with PlanStore(ROOT / cfg["web"]["drawing_plans"]["db"]) as plans:
         text += plans_section(plans.rows(), plans.stats())
     if args.out:

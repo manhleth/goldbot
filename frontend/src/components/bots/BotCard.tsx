@@ -54,15 +54,17 @@ function Experience({ items }: { items: Record<string, [number, number]> }) {
 const money = (v: number) => v.toLocaleString("vi-VN", { maximumFractionDigits: 0 });
 
 const AUTOSAVE_MS = 1000;
+const MAX_POSITIONS = 20;  // như execution/bot_settings.MAX_POSITIONS
 type Num = number | "";
 
-interface Draft { capital: Num; risk: Num; maxLot: Num; caps: RiskCaps }
+interface Draft { capital: Num; risk: Num; maxLot: Num; caps: RiskCaps; positions: Num }
 
 const draftOf = (bot: BotSummary): Draft => ({
   capital: bot.capital_custom ? Math.round(bot.capital) : "",
   risk: bot.risk_custom && bot.risk_pct != null ? bot.risk_pct : "",
   maxLot: bot.max_lot ?? "",
   caps: bot.risk_caps ?? [],
+  positions: bot.max_positions_custom && bot.max_positions != null ? bot.max_positions : "",
 });
 
 /** Giá trị hợp lệ để lưu (ô trống = mặc định); sai → thông báo lỗi. */
@@ -70,6 +72,8 @@ function problemOf(d: Draft): string | null {
   if (d.capital !== "" && d.capital < 10) return "Vốn phải ≥ 10$";
   if (d.risk !== "" && !(d.risk > 0 && d.risk <= 50)) return "Rủi ro phải trong (0, 50]%";
   if (d.maxLot !== "" && !(d.maxLot > 0)) return "Lot tối đa phải > 0";
+  if (d.positions !== "" && !(Number.isInteger(d.positions) && d.positions >= 1 && d.positions <= MAX_POSITIONS))
+    return `Số lệnh mở tối đa phải là số nguyên 1–${MAX_POSITIONS}`;
   if (d.caps.some(([v, p]) => !(v > 0 && p > 0 && p <= 50))) return "Mốc rủi ro: vốn > 0 và % trong (0, 50]";
   return null;
 }
@@ -105,11 +109,11 @@ function SettingsEditor({ bot }: { bot: BotSummary }) {
       setDirty(false);
       save.mutate({ name: bot.name, capital: draft.capital === "" ? null : draft.capital,
         risk_pct: draft.risk === "" ? null : draft.risk, max_lot: draft.maxLot === "" ? null : draft.maxLot,
-        risk_caps: draft.caps });  // [] = không chặn; "Về mặc định" mới gửi null
+        risk_caps: draft.caps, max_positions: draft.positions === "" ? null : draft.positions });  // [] = không chặn; "Về mặc định" mới gửi null
     }, AUTOSAVE_MS);
     return () => clearTimeout(id);
   }, [draft, dirty, problem]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const reset = () => save.mutate({ name: bot.name, capital: null, risk_pct: null, max_lot: null, risk_caps: null },
+  const reset = () => save.mutate({ name: bot.name, capital: null, risk_pct: null, max_lot: null, risk_caps: null, max_positions: null },
     { onSuccess: () => setOpened(false) });
   const status = problem ? { c: "red", t: `Chưa lưu: ${problem}` }
     : save.isError ? { c: "red", t: `Lỗi khi lưu: ${(save.error as Error)?.message ?? ""}` }
@@ -119,7 +123,7 @@ function SettingsEditor({ bot }: { bot: BotSummary }) {
   return (
     <Popover opened={opened} onChange={open} position="bottom-end" shadow="md" withArrow>
       <Popover.Target>
-        <Tooltip label="Chỉnh vốn và % rủi ro">
+        <Tooltip label="Chỉnh vốn, % rủi ro, số lệnh tối đa">
           <ActionIcon variant="default" size="md" onClick={() => open(!opened)} aria-label="Chỉnh vốn và rủi ro">
             <IconAdjustments size={16} />
           </ActionIcon>
@@ -135,6 +139,10 @@ function SettingsEditor({ bot }: { bot: BotSummary }) {
             value={draft.risk} onChange={(v) => edit({ risk: num(v) })} />
           <NumberInput size="xs" label="Lot tối đa mỗi lệnh" placeholder="không giới hạn" min={0.01} step={1} decimalScale={2}
             value={draft.maxLot} onChange={(v) => edit({ maxLot: num(v) })} />
+          <NumberInput size="xs" label="Số lệnh mở tối đa" placeholder={`Mặc định: ${bot.max_positions_default ?? "—"}`}
+            min={1} max={MAX_POSITIONS} step={1} allowDecimal={false}
+            description="Lệnh mở cùng lúc của bot. Để trống = theo playbook.yaml; lệnh có suất riêng (sóng, Ichimoku) không tính"
+            value={draft.positions} onChange={(v) => edit({ positions: num(v) })} />
           <RiskCapsInput value={draft.caps} onChange={(caps) => edit({ caps })} />
           <Text size="xs" c="dimmed">Mốc tính theo vốn hiện tại của bot ({money(bot.capital)}$). Áp dụng từ lệnh mới tiếp
             theo, không cần khởi động lại bot; lệnh đang mở giữ nguyên.</Text>
@@ -205,7 +213,8 @@ function RiskLine({ bot }: { bot: BotSummary }) {
       )}
       <Fact label="Lot tối đa" value={bot.max_lot ? `${bot.max_lot}` : "không giới hạn"} />
       <Fact label="Giới hạn lệnh" value={`${bot.max_positions ?? "—"} mở cùng lúc`}
-        note={bot.max_per_day != null ? `${bot.max_per_day} lệnh/ngày` : undefined} />
+        note={[bot.max_positions_custom ? "đặt tay" : null, bot.max_per_day != null ? `${bot.max_per_day} lệnh/ngày` : null]
+          .filter(Boolean).join(" · ") || undefined} />
     </div>
   );
 }

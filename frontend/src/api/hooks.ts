@@ -3,7 +3,8 @@ import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
   Analysis, BacktestMethod, Smc, BiasItem, BiasRequest, BiasTrends, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
-  CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, MarketMap, NewsResp, PlanVerdict, PositionsResp, Report,
+  CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, LineList, LineOptions, MarketMap, NewsResp, PlanVerdict,
+  PositionsResp, Report,
   ReversalBacktest, ReversalChartData, ReversalList, ReversalOptions, ReviewChartData, ReviewItem, ReviewOptions, ReviewedRow, Run,
   SignalRow, Status, Trade,
 } from "./types";
@@ -175,6 +176,18 @@ export const useReversalChart = (method: string, days: number, key: string, tf: 
       + `&key=${encodeURIComponent(key)}${tf ? `&tf=${tf}` : ""}`),
   });
 
+export const useLineOptions = () =>
+  useQuery({ queryKey: ["line-options"], queryFn: () => api<LineOptions>("/api/lines/options"), staleTime: Infinity });
+
+/** Mọi kênh / trendline bot vẽ trên khung `tf` từ `since` (lần đầu mất vài giây). */
+export const useLines = (tf: string | null) =>
+  useQuery({ queryKey: ["lines", tf], enabled: !!tf, staleTime: 5 * 60 * SECOND,
+    queryFn: () => api<LineList>(`/api/lines?tf=${tf}`) });
+
+export const useLineChart = (tf: string, id: string) =>
+  useQuery({ queryKey: ["line-chart", tf, id], staleTime: 5 * 60 * SECOND,
+    queryFn: () => api<ReviewChartData>(`/api/lines/chart?tf=${tf}&id=${encodeURIComponent(id)}`) });
+
 /** Các scope đã nhận xét (để đánh dấu trong danh sách). */
 export const useReviewed = () => useQuery({ queryKey: ["reviews"], queryFn: () => api<ReviewedRow[]>("/api/reviews") });
 
@@ -216,7 +229,8 @@ export const actions = {
   closePosition: ({ name, ticket }: { name: string; ticket: number }) =>
     send<CloseResult>("POST", `/api/bots/${name}/close`, { ticket }),
   saveBotSettings: ({ name, ...body }: { name: string; capital: number | null; risk_pct: number | null;
-    max_lot: number | null; risk_caps: [number, number][] | null }) => send("POST", `/api/bots/${name}/settings`, body),
+    max_lot: number | null; risk_caps: [number, number][] | null; max_positions: number | null }) =>
+    send("POST", `/api/bots/${name}/settings`, body),
   killSwitch: (enabled: boolean) => send<{ kill_switch: boolean }>("POST", "/api/killswitch", { enabled }),
   refreshNews: () => send<{ count: number }>("POST", "/api/news/refresh"),
   importNews: (file: File) => {

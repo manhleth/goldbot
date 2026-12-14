@@ -8,7 +8,9 @@ export interface Account {
 
 export interface BotSummary {
   name: string; method: string; title: string; magic: number; running: boolean; heartbeat: string | null;
-  open: number; risk_pct: number | null; max_positions: number | null; max_per_day: number | null;
+  open: number; risk_pct: number | null; max_per_day: number | null;
+  /** Số lệnh mở cùng lúc tối đa đang dùng (đặt tay hoặc playbook) + giá trị playbook. */
+  max_positions: number | null; max_positions_custom: boolean; max_positions_default: number | null;
   trades: number; wins: number; pnl_total: number; pnl_today: number; r_total: number; floating: number;
   last_signal: { time: string; setup_key: string; direction: Dir; accepted: number; reject_reason: string | null } | null;
   initial_equity: number | null; experience: Record<string, [number, number]>;
@@ -176,7 +178,9 @@ export interface Annotation {
 export interface ReviewItem { kind: "trade" | "leg" | "signal"; mode: string; key: number }
 /** Tín hiệu đảo chiều (trang "Đảo chiều"): không nằm trong journal nên gửi kèm tóm tắt để lưu cùng nhận xét. */
 export interface ReversalReviewItem { kind: "reversal"; mode: string; key: string; snapshot: Record<string, unknown> }
-export type AnnotationItem = ReviewItem | ReversalReviewItem;
+/** Kênh / trendline (trang "Kênh & trendline"): gửi kèm tóm tắt để lưu cùng nhận xét. */
+export interface LineReviewItem { kind: "line"; mode: string; key: string; snapshot: Record<string, unknown> }
+export type AnnotationItem = ReviewItem | ReversalReviewItem | LineReviewItem;
 
 /** Dữ liệu chart nhận xét của một lệnh (thời gian Unix giây UTC). */
 export interface ReviewChartData {
@@ -375,4 +379,21 @@ export interface DrawingPlans {
   bot: string; error?: string; price: number; drawings: number; state: "empty" | "waiting" | "ready";
   drawn_at: string | null; ready_at: string | null; batch_at: string | null; quiet_minutes: number;
   plans: DrawingPlan[]; history: PlanHistoryRow[]; stats: PlanStat[];
+}
+
+/** Trang "Kênh & trendline" (/api/lines, web/services/line_replay.py). side 1 = cạnh trên (nối đỉnh), −1 = cạnh dưới. */
+export interface LineTouch { t: number; p: number; side: number; hold: boolean }
+export interface LineItem {
+  id: string; kind: "channel" | "trendline"; shape: string; tf: string;
+  /** lúc bot vẽ (mở nến đầu tiên sau nến đóng phát hiện), Unix giây UTC */
+  time: number;
+  edges: [number, number, number, number][]; anchor_touches: number[]; clean: boolean; reacted: boolean;
+  /** nến cuối theo dõi */
+  end: number; state: "broken" | "expired" | "running"; touches: LineTouch[]; holds: number; fails: number;
+}
+export interface LineSummary { lines: number; touches: number; holds: number; hold_rate: number | null }
+export interface LineList { tf: string; since: string; items: LineItem[]; summary: Record<string, LineSummary>; data_end: number }
+export interface LineOptions {
+  timeframes: string[]; since: string; rules: { horizon: number; bounce_atr: number; fwd: number; clean_atr: number };
+  verdicts: ReviewOption[]; error_tags: ReviewOption[];
 }
