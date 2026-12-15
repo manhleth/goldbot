@@ -1,27 +1,31 @@
 import { useState } from "react";
-import { ActionIcon, Anchor, Badge, Button, Chip, Group, Image, Modal, ScrollArea, Stack, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Chip, Group, Image, Modal, ScrollArea, Stack, Tabs, Text, TextInput, Tooltip } from "@mantine/core";
 import { IconExternalLink, IconPlus, IconRefresh, IconScale, IconTrash } from "@tabler/icons-react";
 import { actions, useAction, useBots, useFeedChannels, useFeedPosts } from "../api/hooks";
 import type { FeedAnalysis, FeedPost } from "../api/types";
 import { BiasForm, type BiasDraft } from "../components/bots/BiasPanel";
 import { Panel } from "../components/layout/Panel";
 import { Split } from "../components/layout/Split";
+import { NewsPanel } from "../components/side/NewsPanel";
+import { OutlookCard } from "../components/side/OutlookCard";
 import { fmt, isoLocal } from "../lib/format";
 
 const STANCE = { agree: ["Đồng thuận", "teal"], disagree: ["Không đồng thuận", "red"], neutral: ["Trung lập", "gray"],
   not_analysis: ["Không phải nhận định", "gray"] } as const;
 const BLOCK = { BUY: "chặn BUY", SELL: "chặn SELL", BOTH: "đứng ngoài" } as const;
+const LEAN = { BUY: ["nghiêng ▲ vàng", "teal"], SELL: ["nghiêng ▼ vàng", "red"], NEUTRAL: ["không rõ chiều", "gray"] } as const;
 
 /** Nhận xét của Claude (đọc local) cho một bài: nhận định của channel, nhận xét so với bot, đề xuất chờ duyệt. */
 function AnalysisBox({ post, a }: { post: FeedPost; a: FeedAnalysis }) {
   const bots = (useBots().data ?? []).map((b) => b.name);
-  const approve = useAction(actions.approveAnalysis, { success: () => "Đã duyệt — bot áp dụng điều chỉnh xu hướng", invalidate: [["feed-posts"], ["bias"]] });
-  const dismiss = useAction(actions.dismissAnalysis, { success: () => "Đã bỏ qua đề xuất", invalidate: [["feed-posts"]] });
+  const approve = useAction(actions.approveAnalysis, { success: () => "Đã duyệt — bot áp dụng điều chỉnh xu hướng", invalidate: [["feed-posts"], ["bias"], ["outlook"]] });
+  const dismiss = useAction(actions.dismissAnalysis, { success: () => "Đã bỏ qua đề xuất", invalidate: [["feed-posts"], ["outlook"]] });
   const [label, color] = STANCE[a.stance];
   const p = a.proposal;
   return (
     <div className="analysis-box">
       <Group gap={6} mb={4}><Badge size="sm" color={color} variant="light">{label}</Badge>
+        {a.direction && <Badge size="sm" color={LEAN[a.direction][1]} variant="outline">{LEAN[a.direction][0]}</Badge>}
         <Text size="xs" c="dimmed">Claude nhận xét {isoLocal(a.analyzed_at)}</Text></Group>
       <Text size="xs"><b>Channel:</b> {a.channel_view}</Text>
       <Text size="xs" mt={2}><b>Nhận xét:</b> {a.my_view}</Text>
@@ -52,9 +56,9 @@ function AnalysisBox({ post, a }: { post: FeedPost; a: FeedAnalysis }) {
 function Channels({ current, onPick }: { current: string | null; onPick: (c: string | null) => void }) {
   const { data } = useFeedChannels();
   const [name, setName] = useState("");
-  const add = useAction(actions.addFeedChannel, { success: (r) => `Đã thêm ${r.name} — đang đọc bài`, invalidate: [["feed-channels"]] });
+  const add = useAction(actions.addFeedChannel, { success: (r) => `Đã thêm ${r.name} — đang đọc bài`, invalidate: [["feed-channels"], ["outlook"]] });
   const remove = useAction(actions.removeFeedChannel, { success: () => "Đã ngừng theo dõi", invalidate: [["feed-channels"]] });
-  const sync = useAction(actions.syncFeeds, { success: () => "Đang đồng bộ, bài mới hiện sau ít phút", invalidate: [["feed-posts"]] });
+  const sync = useAction(actions.syncFeeds, { success: () => "Đang đồng bộ, bài mới hiện sau ít phút", invalidate: [["feed-posts"], ["outlook"]] });
   return (
     <Stack gap="sm">
       <Group gap={6} wrap="nowrap">
@@ -116,7 +120,8 @@ function Post({ post, onBias }: { post: FeedPost; onBias: (p: FeedPost) => void 
   );
 }
 
-/** Đọc plan giao dịch từ các channel Telegram công khai; tạo điều chỉnh xu hướng từ một bài nếu đồng ý với plan đó. */
+/** Tin & kênh: tin kinh tế Mỹ + bài channel Telegram công khai, nhận xét chung về xu hướng sau mỗi lần cập nhật và câu
+ *  hỏi chốt chiều cho bot. Bot không vào lệnh theo bài/tin — chỉ áp dụng điều chỉnh xu hướng bạn chọn. */
 export function TelegramPage() {
   const [channel, setChannel] = useState<string | null>(null);
   const [draft, setDraft] = useState<BiasDraft | null>(null);
@@ -124,13 +129,23 @@ export function TelegramPage() {
   const openBias = (p: FeedPost) => setDraft({ note: `${p.channel}: ${p.text.slice(0, 160)}`, source: `tg:${p.channel}/${p.post_id}` });
   return (
     <>
-      <Split id="telegram.cols" direction="row" initial={[24, 76]} min={260}>
-        <Panel title="Channel theo dõi"><Channels current={channel} onPick={setChannel} /></Panel>
-        <Panel title="Bài mới nhất">
+      <Split id="telegram.cols" direction="row" initial={[28, 72]} min={280}>
+        <section className="panel">
+          <Tabs defaultValue="news" className="tabs-fill">
+            <Tabs.List>
+              <Tabs.Tab value="news">Tin kinh tế Mỹ</Tabs.Tab>
+              <Tabs.Tab value="channels">Channel Telegram</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="news"><ScrollArea h="100%"><NewsPanel /></ScrollArea></Tabs.Panel>
+            <Tabs.Panel value="channels"><ScrollArea h="100%"><Channels current={channel} onPick={setChannel} /></ScrollArea></Tabs.Panel>
+          </Tabs>
+        </section>
+        <Panel title="Nhận xét chung & bài mới">
           <ScrollArea h="100%">
             <Stack gap="sm">
+              <OutlookCard />
               {isLoading && <Text size="sm" c="dimmed">Đang tải…</Text>}
-              {!isLoading && !(data ?? []).length && <Text size="sm" c="dimmed">Chưa có bài — bấm "Đọc bài mới ngay".</Text>}
+              {!isLoading && !(data ?? []).length && <Text size="sm" c="dimmed">Chưa có bài — bấm "Đọc bài mới ngay" ở tab Channel.</Text>}
               {(data ?? []).map((p) => <Post key={`${p.channel}-${p.post_id}`} post={p} onBias={openBias} />)}
             </Stack>
           </ScrollArea>

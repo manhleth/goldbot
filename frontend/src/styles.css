@@ -35,6 +35,11 @@ body.resizing-column { cursor: row-resize; }
   color: var(--muted); font-size: 10px; line-height: 1.1; text-align: center; transition: background .12s, color .12s; }
 .rail-item:hover { background: var(--card); color: var(--text); }
 .rail-item.active { background: rgba(57, 135, 229, .16); color: #8db8f0; }
+.rail-item { position: relative; }
+.rail-dot { position: absolute; top: 5px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: #ef5350;
+  box-shadow: 0 0 0 2px var(--panel, #161a25); }
+.outlook-card { border-left: 3px solid #3987e5; }
+.own-box { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(57, 135, 229, .08); }
 
 /* ---------- thanh trên ---------- */
 .topbar { height: var(--topbar-h); flex: 0 0 auto; display: flex; align-items: center; gap: 16px; padding: 0 14px;

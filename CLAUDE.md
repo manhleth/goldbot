@@ -310,10 +310,14 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
   Ép chiều (từ 2026-12-14, `force` + `risk_ack`, `bot_common.manual_force`): chặn chiều ngược lại + tín hiệu của bot theo
   chiều ép bỏ qua bộ lọc chiều (EMA H4, vĩ mô); giao diện cảnh báo khung ngược chiều (`GET /api/bias/trends`) và bắt xác
   nhận rủi ro. Lệnh chỉ có nhờ ép mang meta `manual_force`. Chưa backtest.
-- Trang "Kênh Telegram": web tự đọc channel công khai (`feeds.channels` + channel thêm trên web, bảng `channels` trong
+  Từ 2026-12-15 (`manual_force.skip_learning`, `live_engine.exempt_learning`): tín hiệu chiều ép được miễn lớp học.
+- Menu "Tin & kênh" (2026-12-15, `pages/TelegramPage.tsx`, `components/side/OutlookCard.tsx`, `news/outlook.py`,
+  `web/routes/outlook.py`, `web.outlook`): tin Mỹ + channel + nhận xét chung theo quy tắc xác định (tin, channel, EMA D1/H4)
+  → hỏi người dùng chốt chiều cho bot sau mỗi lần cập nhật (để bot tự quyết / chặn / ép → `manual_bias`). Bot không tự đổi.
+- Trang "Kênh Telegram" (nay trong "Tin & kênh"): web tự đọc channel công khai (`feeds.channels` + channel thêm trên web, bảng `channels` trong
   journal/feeds.db). Chỉ để người dùng đọc plan; bot không vào lệnh theo bài.
 - Khi người dùng nhờ "đọc channel": chạy `python main.py feeds-digest` (→ run/feeds_digest.md), đọc chữ + mở ảnh các bài,
-  so với bối cảnh bot trong file, ghi JSON theo mẫu cuối file (channel_view, my_view, stance, proposal, levels, lessons)
+  so với bối cảnh bot trong file, ghi JSON theo mẫu cuối file (channel_view, my_view, stance, direction, proposal, levels, lessons)
   rồi `python main.py feeds-analysis --import run/feeds_analysis.json`. Đề xuất chỉ là điều chỉnh xu hướng chờ người dùng
   duyệt trên web; bài học về cách vẽ/phương pháp → quy tắc xác định + backtest trước khi áp dụng.
 

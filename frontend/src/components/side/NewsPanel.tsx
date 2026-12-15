@@ -17,8 +17,8 @@ function groupByDay(events: NewsEvent[]): [string, NewsEvent[]][] {
 
 export function NewsPanel() {
   const { data } = useNews();
-  const refresh = useAction(actions.refreshNews, { success: (r) => `Đã tải ${r.count} tin`, invalidate: [["news"], ["status"]] });
-  const importCsv = useAction(actions.importNews, { success: (r) => `Đã nhập ${r.count} tin`, invalidate: [["news"]] });
+  const refresh = useAction(actions.refreshNews, { success: (r) => `Đã tải ${r.count} tin`, invalidate: [["news"], ["status"], ["outlook"]] });
+  const importCsv = useAction(actions.importNews, { success: (r) => `Đã nhập ${r.count} tin`, invalidate: [["news"], ["outlook"]] });
 
   return (
     <Stack gap="sm">

@@ -64,12 +64,16 @@ def posts(channel: str | None = None, limit: int = 30, before: str | None = None
         rows = store.recent(names, min(limit, 100) * (4 if hide_noise else 1), before)
         found = store.analyses([(r["channel"], r["post_id"]) for r in rows])
     out = [{**r, "analysis": found.get((r["channel"], r["post_id"]))} for r in rows]
-    if hide_noise:  # bỏ bài đã đánh giá không phải nhận định vàng, và bài không nói về vàng mà cũng không có ảnh
-        fc = state.cfg["feeds"]
-        matcher = TopicMatcher(fc["topics"], fc["exclude"])
-        out = [r for r in out if (r["analysis"]["stance"] != "not_analysis" if r["analysis"]
-                                  else relevant({"text": r["text"], "images": r["photos"] or [None] * r["photo_count"]}, matcher))]
+    if hide_noise:
+        out = gold_posts(out, state.cfg["feeds"])
     return out[:min(limit, 100)]
+
+
+def gold_posts(rows: list[dict], fc: dict) -> list[dict]:
+    """Bỏ bài đã đánh giá không phải nhận định vàng, và bài không nói về vàng mà cũng không có ảnh."""
+    matcher = TopicMatcher(fc["topics"], fc["exclude"])
+    return [r for r in rows if (r["analysis"]["stance"] != "not_analysis" if r["analysis"]
+                                else relevant({"text": r["text"], "images": r["photos"] or [None] * r["photo_count"]}, matcher))]
 
 
 class ApproveRequest(BaseModel):

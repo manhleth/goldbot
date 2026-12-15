@@ -3,7 +3,8 @@ import { notifications } from "@mantine/notifications";
 import { api, isLiveSource, send, sourceQuery, type Source } from "./client";
 import type {
   Analysis, BacktestMethod, Smc, BiasItem, BiasRequest, BiasTrends, BotOverlays, BacktestRequest, BacktestStatus, BotSummary, CandlesResp,
-  CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, LineList, LineOptions, MarketMap, NewsResp, PlanVerdict,
+  CloseResult, DrawingPlans, FeedChannel, FeedPost, LateResult, LineList, LineOptions, MarketMap, NewsResp, Outlook, OutlookChoice,
+  OutlookDecision, PlanVerdict,
   PositionsResp, Report,
   ReversalBacktest, ReversalChartData, ReversalList, ReversalOptions, ReviewChartData, ReviewItem, ReviewOptions, ReviewedRow, Run,
   SignalRow, Status, Trade,
@@ -55,6 +56,9 @@ export const useFeedPosts = (channel: string | null) =>
     queryKey: ["feed-posts", channel], refetchInterval: 120 * SECOND,
     queryFn: () => api<FeedPost[]>(`/api/feeds/posts?limit=40${channel ? `&channel=${encodeURIComponent(channel)}` : ""}`),
   });
+
+export const useOutlook = () =>
+  useQuery({ queryKey: ["outlook"], queryFn: () => api<Outlook>("/api/outlook"), refetchInterval: 60 * SECOND });
 
 export const useNews = () =>
   useQuery({ queryKey: ["news"], queryFn: () => api<NewsResp>("/api/news"), refetchInterval: 300 * SECOND });
@@ -235,6 +239,8 @@ export const actions = {
     send("POST", `/api/bots/${name}/settings`, body),
   killSwitch: (enabled: boolean) => send<{ kill_switch: boolean }>("POST", "/api/killswitch", { enabled }),
   refreshNews: () => send<{ count: number }>("POST", "/api/news/refresh"),
+  decideOutlook: (body: { fingerprint: string; choice: OutlookChoice; bias_id?: string | null; note?: string }) =>
+    send<OutlookDecision>("POST", "/api/outlook/decide", body),
   importNews: (file: File) => {
     const form = new FormData();
     form.append("file", file);

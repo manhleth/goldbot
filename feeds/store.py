@@ -29,8 +29,13 @@ CREATE TABLE IF NOT EXISTS analyses (
     channel TEXT, post_id INTEGER, analyzed_at TEXT, channel_view TEXT, my_view TEXT, stance TEXT, proposal TEXT,
     levels TEXT, lessons TEXT, status TEXT, PRIMARY KEY (channel, post_id)
 );
+CREATE TABLE IF NOT EXISTS outlook_decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, fingerprint TEXT, decided_at TEXT, choice TEXT, proposal TEXT, comment TEXT,
+    bias_id TEXT, note TEXT
+);
+CREATE TABLE IF NOT EXISTS outlook_seen (fingerprint TEXT PRIMARY KEY, first_seen TEXT);
 """
-ANALYSIS_COLS = ("channel_view", "my_view", "stance", "proposal", "levels", "lessons")
+ANALYSIS_COLS = ("channel_view", "my_view", "stance", "direction", "proposal", "levels", "lessons")
 JSON_COLS = ("proposal", "levels", "lessons")
 
 
@@ -39,6 +44,10 @@ class FeedStore:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path))
         self._conn.executescript(SCHEMA)
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(analyses)")}
+        if "direction" not in cols:  # chiều vàng của channel (BUY | SELL | NEUTRAL), thêm 2026-12-15
+            self._conn.execute("ALTER TABLE analyses ADD COLUMN direction TEXT")
+            self._conn.commit()
 
     def close(self) -> None:
         self._conn.close()
@@ -145,7 +154,8 @@ class FeedStore:
             old = self._conn.execute("SELECT status FROM analyses WHERE channel = ? AND post_id = ?",
                                      [r["channel"], int(r["post_id"])]).fetchone()
             values = [json.dumps(r.get(c), ensure_ascii=False) if c in JSON_COLS else r.get(c) for c in ANALYSIS_COLS]
-            self._conn.execute("INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?,?,?,?,?)",
+            self._conn.execute(f"INSERT OR REPLACE INTO analyses (channel, post_id, analyzed_at, {', '.join(ANALYSIS_COLS)}, "
+                               f"status) VALUES ({','.join('?' * (len(ANALYSIS_COLS) + 4))})",
                                [r["channel"], int(r["post_id"]), now, *values, old[0] if old else "pending"])
         self._conn.commit()
         return len(rows)
@@ -153,7 +163,7 @@ class FeedStore:
     def analyses(self, keys: list[tuple[str, int]]) -> dict[tuple[str, int], dict]:
         out = {}
         for channel, post_id in keys:
-            row = self._conn.execute("SELECT analyzed_at, channel_view, my_view, stance, proposal, levels, lessons, status "
+            row = self._conn.execute(f"SELECT analyzed_at, {', '.join(ANALYSIS_COLS)}, status "
                                      "FROM analyses WHERE channel = ? AND post_id = ?", [channel, post_id]).fetchone()
             if row:
                 item = dict(zip(("analyzed_at", *ANALYSIS_COLS, "status"), row))
@@ -177,6 +187,27 @@ class FeedStore:
             media.setdefault((c, p), []).append(path)
         return [{"channel": c, "post_id": p, "time": t, "text": text, "images": media.get((c, p), [])}
                 for c, p, t, text in rows]
+
+    # ---------- quyết định xu hướng sau mỗi lần cập nhật tin / channel (news/outlook.py) ----------
+    def save_decision(self, fingerprint: str, choice: str, proposal: str | None, comment: str, bias_id: str | None,
+                      note: str) -> dict:
+        now = pd.Timestamp.now(tz="UTC").isoformat()
+        cur = self._conn.execute("INSERT INTO outlook_decisions (fingerprint, decided_at, choice, proposal, comment, bias_id, "
+                                 "note) VALUES (?,?,?,?,?,?,?)", [fingerprint, now, choice, proposal, comment, bias_id, note])
+        self._conn.commit()
+        return self.decisions(1)[0] if cur.lastrowid else {}
+
+    def first_seen(self, fingerprint: str, now: pd.Timestamp) -> pd.Timestamp:
+        """Lúc nhận xét này xuất hiện lần đầu (ghi lại nếu mới)."""
+        self._conn.execute("INSERT OR IGNORE INTO outlook_seen VALUES (?, ?)", [fingerprint, now.isoformat()])
+        self._conn.commit()
+        row = self._conn.execute("SELECT first_seen FROM outlook_seen WHERE fingerprint = ?", [fingerprint]).fetchone()
+        return pd.Timestamp(row[0])
+
+    def decisions(self, limit: int = 20) -> list[dict]:
+        cur = self._conn.execute("SELECT * FROM outlook_decisions ORDER BY id DESC LIMIT ?", [limit])
+        names = [c[0] for c in cur.description]
+        return [dict(zip(names, r)) for r in cur.fetchall()]
 
     def media_path(self, channel: str, post_id: int, idx: int) -> str | None:
         row = self._conn.execute("SELECT path FROM media WHERE channel = ? AND post_id = ? AND idx = ?",

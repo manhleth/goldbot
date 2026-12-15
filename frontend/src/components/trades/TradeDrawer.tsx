@@ -27,6 +27,8 @@ export interface TradeDetail {
   context?: string[];
   /** Có thì thêm tab "Vẽ & nhận xét" (chart tương tác để vẽ và chỉ ra lỗi sai). */
   review?: ReviewRef;
+  /** Tab mở sẵn (mặc định: "Hiện tại" nếu có, không thì ảnh lúc vào lệnh). */
+  defaultTab?: "now" | "entry" | "review";
   /** Nút thao tác đặt trên cùng (vd "Vào lệnh trễ" của tín hiệu bị lỡ). */
   actions?: ReactNode;
 }
@@ -131,11 +133,12 @@ function LiveChart({ url }: { url: string }) {
 function Charts({ detail }: { detail: TradeDetail }) {
   if (!detail.liveChartUrl && !detail.review) return <ReasonChart url={detail.chartUrl} />;
   return (
-    <Tabs defaultValue={detail.liveChartUrl ? "now" : "entry"} keepMounted={false}>
+    <Tabs defaultValue={detail.defaultTab ?? (detail.liveChartUrl ? "now" : "entry")} keepMounted={false}>
       <Tabs.List>
         {detail.liveChartUrl && <Tabs.Tab value="now">Hiện tại</Tabs.Tab>}
-        <Tabs.Tab value="entry">Lúc vào lệnh</Tabs.Tab>
-        {detail.review && <Tabs.Tab value="review">Vẽ & nhận xét</Tabs.Tab>}
+        <Tabs.Tab value="entry">{detail.defaultTab === "review" ? "Ảnh tóm tắt" : "Lúc vào lệnh"}</Tabs.Tab>
+        {detail.review && <Tabs.Tab value="review">
+          {detail.defaultTab === "review" ? "Chart thực tế (vẽ & nhận xét)" : "Vẽ & nhận xét"}</Tabs.Tab>}
       </Tabs.List>
       {detail.liveChartUrl && <Tabs.Panel value="now" pt="sm"><LiveChart url={detail.liveChartUrl} /></Tabs.Panel>}
       <Tabs.Panel value="entry" pt="sm"><ReasonChart url={detail.chartUrl} /></Tabs.Panel>

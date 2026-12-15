@@ -1012,3 +1012,24 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
 - Đang ép BUY (chặn SELL) mà danh sách "Tín hiệu bị lỡ — còn vào được" vẫn hiện SELL; bấm vào cũng bị từ chối
   `manual_bias`. `_publish_late` giờ bỏ tín hiệu có chiều đang bị điều chỉnh / ép xu hướng chặn. Bot vẫn phát hiện mẫu hình
   cả hai chiều và ghi tín hiệu bị chặn (lý do `manual_bias`) để đo xem điều chỉnh tay có lợi không.
+
+## 2026-12-15 — Ép chiều miễn lớp học (đổi quy tắc vào lệnh, chưa backtest)
+- Người dùng chốt: khi đang "Ép chiều", tín hiệu của bot theo chiều ép không cần qua lớp học (`learning`)
+  (`bot_common.manual_force.skip_learning: true`, `playbook/live_engine.exempt_learning`). Chỉ tín hiệu lớp học sẽ chặn
+  mới được miễn: thêm meta `no_learning` + `manual_force` và lý do "Ép … bỏ qua lớp học (learning_insufficient|negative)".
+  Chiều ngược lại và lúc không ép: lớp học giữ nguyên. Lý do: ép BUY từ 14/12 nhưng BUY neckline_break@H4 15/12 bị chặn
+  `learning_insufficient` (mới 2 kết quả nháp, +1.58R). Rủi ro: backtest tắt lớp học cho DD gấp 1.6–2.3 lần; lệnh nhờ ép
+  đo riêng được qua meta `manual_force`. Không backtest được (ép là quyết định tay).
+
+## 2026-12-15 — Menu "Tin & kênh": nhận xét chung + hỏi chốt xu hướng (không đổi quy tắc vào lệnh)
+- Gộp "Kênh Telegram" và tab "Tin kinh tế Mỹ" (bỏ khỏi Tổng quan) thành menu "Tin & kênh".
+- `news/outlook.py` (`web.outlook`, `GET /api/outlook`): mỗi lần cập nhật tin Mỹ / bài channel / nhận xét của Claude / xu
+  hướng EMA D1, H4 đổi chiều → nhận xét chung theo quy tắc xác định (phiếu +1/−1 × trọng số, ngưỡng `min_score`) và đề xuất
+  chiều (hoặc để bot tự quyết). Web hỏi lại (chấm đỏ trên menu) tới khi người dùng chọn: để bot tự quyết / chặn / ép chiều.
+  Chặn / ép tạo điều chỉnh xu hướng như cũ (`POST /api/bias`); quyết định lưu ở `journal/feeds.db` bảng `outlook_decisions`.
+- "Để bot tự quyết" ghi rõ chiều từng bot được vào theo bộ lọc chiều của chính nó (EMA H4, vĩ mô, ADX D1…, nến đã đóng gần
+  nhất) và kết thúc mọi điều chỉnh tay (chặn / ép) đang chạy.
+- Đồng nhất với thẻ "Điều chỉnh xu hướng" ở trang chính: cùng tên + màu (Chặn BUY đỏ, Chặn SELL xanh, Đứng ngoài xám, Ép
+  cam), "Tin & kênh" hiện đúng danh sách điều chỉnh đang chạy + nút kết thúc / bỏ ép như trang chính. Chặn / ép / kết thúc ở
+  trang chính sau khi cập nhật xuất hiện cũng tính là đã quyết (bảng `outlook_seen`); trang chính nhắc khi còn chưa quyết.
+- Nhận xét bài channel thêm trường `direction` (BUY | SELL | NEUTRAL): chiều vàng channel nghiêng (bài cũ suy từ đề xuất).

@@ -18,6 +18,7 @@ def client(tmp_path_factory):
     cfg["data"]["cache_dir"] = str(tmp / "cache")
     cfg["journal"] = {"live_db": str(tmp / "live.db"), "backtest_db": str(tmp / "backtest.db")}
     cfg["news"]["db"] = str(tmp / "news.db")
+    cfg["feeds"]["db"] = str(tmp / "feeds.db")
     for name, bot in cfg["bots"].items():
         bot["journal"] = str(tmp / f"bot_{name}.db")
     cfg["live"]["stop_file"] = str(tmp / "STOP")
@@ -130,3 +131,76 @@ def test_dismissed_late_signal_hidden_and_pruned_after_expiry(client):
     assert summary()["late"] == []
     with Journal(cfg["bots"][name]["journal"]) as journal:
         assert json.loads(journal.get_kv(late_dismiss.KEY)) == {"k2": item["expires"]}  # "old" hết hạn → xoá
+
+
+def test_late_item_carries_signal_id_and_signal_review_uses_meta_entry_sl(client):
+    import json
+
+    from journal.db import Journal
+    from web.services.review_chart import load_item
+
+    c, config_path = client
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    name = next(iter(cfg["bots"]))
+    key = "m:neckline_break@H4:203001010000:BUY"
+    with Journal(cfg["bots"][name]["journal"]) as journal:
+        journal.insert("signals", [{"time": "2030-01-01T00:00:00+00:00", "setup": "m", "direction": "BUY",
+                                    "accepted": 0, "reject_reason": "learning_insufficient", "setup_key": key,
+                                    "meta": json.dumps({"tf": "H4", "entry": 3707.4, "sl_dist": 50.0})}])
+        journal.set_kv("late_candidates", json.dumps({"checked_at": None, "items": [
+            {"key": key, "direction": "BUY", "time": "2030-01-01T00:00:00+00:00", "expires": "2099-01-01T00:00:00+00:00",
+             "reasons": [], "meta": None}, {**{"key": "khac", "direction": "BUY", "time": "2030-01-01T00:00:00+00:00",
+                                              "expires": "2099-01-01T00:00:00+00:00", "reasons": [], "meta": None}}]}))
+        late = next(b for b in c.get("/api/bots/summary").json() if b["name"] == name)["late"]
+        ids = {i["key"]: i["signal_id"] for i in late}
+        assert ids["khac"] is None and ids[key] is not None
+        item = load_item(journal, "signal", ids[key], None)
+    assert item["entry"] == 3707.4 and item["sl"] == 3657.4
+
+
+def test_outlook_asks_again_after_decision_only_when_inputs_change(client):
+    from feeds.store import FeedStore
+
+    c, config_path = client
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    first = c.get("/api/outlook").json()
+    assert first["pending"] is True and first["votes"][0]["source"] == "news" and first["comment"]
+    assert c.post("/api/outlook/decide", json={"fingerprint": first["fingerprint"], "choice": "force:BUY"}).status_code == 400
+    assert {b["bot"] for b in first["own"]} == set(cfg["bots"]) and all("allow" in b for b in first["own"])
+    c.post("/api/bias", json={"bots": list(cfg["bots"]), "block": "SELL", "hours": 5, "note": ""})
+    done = c.post("/api/outlook/decide", json={"fingerprint": first["fingerprint"], "choice": "auto"}).json()
+    assert done["choice"] == "auto" and "kết thúc" in done["note"]          # bot tự quyết = bỏ điều chỉnh tay
+    assert not [i for i in c.get("/api/bias").json() if i["active"] and not i.get("ended_by")]
+    again = c.get("/api/outlook").json()
+    assert again["pending"] is False and again["decisions"][0]["id"] == done["id"]
+    with FeedStore(cfg["feeds"]["db"]) as store:   # bài mới có nhận xét → hỏi lại
+        store._conn.execute("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?)",
+                            ["MJCapitalChannel", 1, pd_now(), "gold buy", "[]", "", 0, pd_now()])
+        store._conn.commit()
+        store.save_analyses([{"channel": "MJCapitalChannel", "post_id": 1, "channel_view": "mua vàng", "my_view": "",
+                              "stance": "neutral", "direction": "BUY", "proposal": None, "levels": [], "lessons": []}])
+    after = c.get("/api/outlook").json()
+    assert after["pending"] is True
+    assert next(v for v in after["votes"] if v["source"] == "channels")["direction"] == 1
+
+
+def pd_now() -> str:
+    import pandas as pd
+    return pd.Timestamp.now(tz="UTC").isoformat()
+
+
+def test_bias_change_on_main_page_counts_as_outlook_decision(client):
+    c, config_path = client
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    view = c.get("/api/outlook").json()
+    if not view["pending"]:  # đảm bảo đang có cập nhật chưa quyết: đổi nhận xét bằng một bài mới
+        from feeds.store import FeedStore
+        with FeedStore(cfg["feeds"]["db"]) as store:
+            store._conn.execute("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?)",
+                                ["MJCapitalChannel", 2, pd_now(), "gold sell", "[]", "", 0, pd_now()])
+            store._conn.commit()
+        assert c.get("/api/outlook").json()["pending"] is True
+    item = c.post("/api/bias", json={"bots": list(cfg["bots"]), "block": "BUY", "hours": 5, "note": ""}).json()
+    assert c.get("/api/outlook").json()["pending"] is False          # chặn ở trang chính = đã quyết
+    for name in cfg["bots"]:
+        c.delete(f"/api/bias/{name}/{item['id']}")

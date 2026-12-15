@@ -9,7 +9,7 @@ import { RiskCapsInput } from "../common/RiskCapsInput";
 import { fmt, isoLocal, signed, signedMoney } from "../../lib/format";
 import { BOT_LABEL, REJECT_LABEL, kindLabel, label } from "../../lib/labels";
 import { DirBadge } from "../common/badges";
-import { contextOf, TradeDrawer, type TradeDetail } from "../trades/TradeDrawer";
+import { contextOf, reviewRef, TradeDrawer, type TradeDetail } from "../trades/TradeDrawer";
 
 const STALE_MINUTES = 20;
 
@@ -229,6 +229,9 @@ function lateDetail(bot: BotSummary, item: LateSignal, actions: ReactNode): Trad
     chartUrl: `/api/bots/${encodeURIComponent(bot.name)}/late-chart?key=${encodeURIComponent(item.key)}`,
     reasons: item.reasons,
     context: contextOf(item.meta ? JSON.stringify(item.meta) : null),
+    review: item.signal_id != null
+      ? reviewRef({ kind: "signal", mode: `bot:${bot.name}`, key: item.signal_id }, null, item.key) : undefined,
+    defaultTab: item.signal_id != null ? "review" : undefined,
     actions,
     rows: [
       ["Bot", label(BOT_LABEL, bot.name)],

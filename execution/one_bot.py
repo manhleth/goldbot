@@ -297,8 +297,9 @@ class OneBot:
         item = manual_bias.active_force(manual_bias.load(self._journal), now, self._base)
         if item is None:
             return None
-        overrides = (self.bc.get("manual_force") or {}).get("overrides") or {}
-        return Force(Direction[item["force"]], overrides, item["id"], item.get("note") or "")
+        mf = self.bc.get("manual_force") or {}
+        return Force(Direction[item["force"]], mf.get("overrides") or {}, item["id"], item.get("note") or "",
+                     bool(mf.get("skip_learning")))
 
     def _refresh_bias(self, now: pd.Timestamp) -> None:
         """Đánh dấu điều chỉnh xu hướng bằng tay đã hết hiệu lực (hết giờ / giá đóng cửa phá mốc) để web hiển thị."""

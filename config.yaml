@@ -270,6 +270,13 @@ web:
       - { key: too_steep, label: "Đường quá dốc / quá thoải" }
       - { key: wrong_touch, label: "Đếm chạm sai" }
       - { key: wrong_label, label: "Nhãn GIỮ / PHÁ sai" }
+  outlook:                  # menu "Tin & kênh" (news/outlook.py): nhận xét chung sau mỗi lần cập nhật tin Mỹ / bài channel
+    channel_hours: 48       # xét bài channel trong N giờ gần nhất
+    trend_tfs: [D1, H4]     # xu hướng EMA (bot_common.manual_force.ema) các khung này
+    weights: { news: 1, channels: 1, trend: 1 }   # trọng số phiếu mỗi nguồn (+1 tăng / −1 giảm)
+    min_score: 2            # tổng điểm ≥ N → đề xuất BUY, ≤ −N → SELL, còn lại → để bot tự quyết
+    decision_hours: 24      # thời hạn gợi ý cho điều chỉnh chặn / ép tạo từ quyết định
+    history: 10             # số quyết định gần nhất hiển thị
   reversal_lab:             # trang "Đảo chiều": cùng xem/vẽ/nhận xét tín hiệu đảo chiều, so sánh cách trade
     default_method: one_swing_wave_tp  # phương pháp trong playbook.yaml có khối reversal.trade
     periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)
@@ -386,7 +393,7 @@ journal:
 
 review:                     # vẽ tay + nhận xét từng lệnh trên giao diện (để tìm lỗi lặp lại, sửa quy tắc rồi backtest lại)
   db: journal/reviews.db
-  pad_bars: 30              # nến trước mẫu hình / sau điểm thoát trên chart nhận xét
+  pad_bars: 120             # nến trước mẫu hình / sau điểm thoát trên chart nhận xét (kéo trái xem tổng quan)
   max_bars: 1500
   roles:                    # loại nét vẽ: màu + ý nghĩa
     - { key: note, label: "Ghi chú", color: "#ffb74d" }
@@ -490,6 +497,7 @@ bot_common:                 # dùng chung cho các bot phương pháp ONE (pytho
       macro: { mode: "off" }          # vĩ mô W1/D1 không chặn (vẫn ghi bối cảnh, hệ số rủi ro khi cùng chiều)
       channel: null                   # kênh D1 (nếu bật)
       channel_bias: null              # hướng channel Telegram (nếu bật)
+    skip_learning: true     # tín hiệu chiều ép không cần qua lớp học (người dùng 2026-12-15). CHƯA BACKTEST
     warn_tfs: [D1, H4, H1, M15]       # khung so xu hướng EMA để cảnh báo lệnh ép ngược chiều (web)
     ema: [50, 200]
 

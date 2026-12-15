@@ -97,19 +97,26 @@ def add_bias(body: BiasRequest, state: AppState = Depends(get_state)) -> dict:
     return item
 
 
-@router.delete("/force")
-def end_force(state: AppState = Depends(get_state)) -> dict:
-    """Bỏ mọi điều chỉnh ép chiều còn hiệu lực trên mọi bot → bot quay lại bộ lọc chiều của chính nó."""
+def end_active(state: AppState, forces_only: bool) -> int:
+    """Kết thúc mọi điều chỉnh còn hiệu lực trên mọi bot (chỉ ép chiều nếu `forces_only`); trả số điều chỉnh đã kết thúc."""
     now = pd.Timestamp.now(tz="UTC")
     ended = 0
     for name in state.cfg.get("bots", {}):
         with state.journal(f"bot:{name}") as journal:
             items = manual_bias.load(journal)
-            live = {i["id"] for i in items if i.get("force") and manual_bias.end_reason(i, now, None) is None}
+            live = {i["id"] for i in items if (i.get("force") or not forces_only)
+                    and not i.get("ended_by") and manual_bias.end_reason(i, now, None) is None}
             if live:
                 manual_bias.save(journal, [{**i, "ended_by": "manual", "ended_at": now.isoformat()}
                                            if i["id"] in live else i for i in items])
                 ended += len(live)
+    return ended
+
+
+@router.delete("/force")
+def end_force(state: AppState = Depends(get_state)) -> dict:
+    """Bỏ mọi điều chỉnh ép chiều còn hiệu lực trên mọi bot → bot quay lại bộ lọc chiều của chính nó."""
+    ended = end_active(state, forces_only=True)
     log.info("Bỏ ép chiều: %d điều chỉnh", ended)
     return {"ended": ended}
 

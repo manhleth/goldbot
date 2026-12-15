@@ -1,19 +1,31 @@
 import { useEffect, useState } from "react";
 import { ActionIcon, Alert, Badge, Button, Checkbox, Chip, Group, Loader, NumberInput, SegmentedControl, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import { IconAlertTriangle, IconX } from "@tabler/icons-react";
-import { actions, useAction, useBias, useBiasTrends, useBots, useStatus } from "../../api/hooks";
+import { actions, useAction, useBias, useBiasTrends, useBots, useOutlook, useStatus } from "../../api/hooks";
 import type { BiasItem, BiasRequest } from "../../api/types";
 import { fmt, isoLocal } from "../../lib/format";
 import { BOT_LABEL, label } from "../../lib/labels";
+import { useUi } from "../../state/ui";
 
-const BLOCK_LABEL = { BUY: "Chặn BUY", SELL: "Chặn SELL", BOTH: "Đứng ngoài" } as const;
+/** Tên + màu điều chỉnh dùng chung mọi trang (trang chính, Tin & kênh). */
+export const BIAS_LABEL = { "block:BUY": "Chặn BUY", "block:SELL": "Chặn SELL", "block:BOTH": "Đứng ngoài", "force:BUY": "Ép BUY",
+  "force:SELL": "Ép SELL" } as const;
+export type BiasKind = keyof typeof BIAS_LABEL;
+export const BIAS_COLOR: Record<BiasKind, string> = { "block:BUY": "red", "block:SELL": "teal", "block:BOTH": "gray",
+  "force:BUY": "orange", "force:SELL": "orange" };
+export const biasKind = (item: BiasItem): BiasKind => (item.force ? `force:${item.force}` : `block:${item.block}`);
+const INVALIDATE = [["bias"], ["outlook"]];  // đổi điều chỉnh ở trang nào cũng cập nhật câu hỏi ở "Tin & kênh"
 type Force = "BUY" | "SELL";
 const OPPOSITE: Record<Force, Force> = { BUY: "SELL", SELL: "BUY" };
 const ENDED_LABEL: Record<string, string> = {
   expired: "hết giờ", price_above: "giá đã đóng cửa trên mốc", price_below: "giá đã đóng cửa dưới mốc", manual: "kết thúc tay",
 };
 
-export interface BiasDraft { note?: string; source?: string | null }
+/** Giá trị điền sẵn (vd từ bài Telegram, từ quyết định ở "Tin & kênh"). */
+export interface BiasDraft {
+  note?: string; source?: string | null;
+  mode?: "block" | "force"; block?: "BUY" | "SELL" | "BOTH"; force?: Force; hours?: number | null;
+}
 
 function conditions(item: BiasItem): string {
   const parts = [];
@@ -23,14 +35,13 @@ function conditions(item: BiasItem): string {
   return parts.join(" · ");
 }
 
-function BiasRow({ item }: { item: BiasItem }) {
-  const end = useAction(actions.endBias, { success: () => "Đã kết thúc điều chỉnh", invalidate: [["bias"]] });
+export function BiasRow({ item }: { item: BiasItem }) {
+  const end = useAction(actions.endBias, { success: () => "Đã kết thúc điều chỉnh", invalidate: INVALIDATE });
   const live = item.active && !item.ended_by;
   return (
     <Group gap={6} wrap="nowrap" align="flex-start" style={{ opacity: live ? 1 : 0.55 }}>
-      <Badge size="sm" variant={live ? "filled" : "outline"}
-        color={item.force ? "orange" : item.block === "BUY" ? "red" : item.block === "SELL" ? "teal" : "gray"}>
-        {item.force ? `Ép ${item.force}` : BLOCK_LABEL[item.block]}
+      <Badge size="sm" variant={live ? "filled" : "outline"} color={BIAS_COLOR[biasKind(item)]}>
+        {BIAS_LABEL[biasKind(item)]}
       </Badge>
       <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
         <Text size="xs">{label(BOT_LABEL, item.bot)} · {conditions(item)}</Text>
@@ -109,18 +120,19 @@ function ForceWarning({ bots, force, ack, onAck }: { bots: string[]; force: Forc
 }
 
 /** Form tạo điều chỉnh: chặn / ép chiều nào, cho bot nào, kết thúc khi nào (phá mốc giá và/hoặc số giờ). */
-export function BiasForm({ draft, onDone }: { draft?: BiasDraft; onDone?: () => void }) {
+export function BiasForm({ draft, onDone }: { draft?: BiasDraft; onDone?: (item: BiasItem) => void }) {
   const bots = useBots().data ?? [];
   const price = useStatus().data?.mt5.quote?.bid;
-  const [form, setForm] = useState<BiasRequest>({ bots: [], block: "BUY", release_above: null, release_below: null, hours: null, note: "" });
-  const [mode, setMode] = useState<"block" | "force">("block");
-  const [force, setForce] = useState<Force>("BUY");
+  const [form, setForm] = useState<BiasRequest>({ bots: [], block: draft?.block ?? "BUY", release_above: null, release_below: null,
+    hours: draft?.hours ?? null, note: "" });
+  const [mode, setMode] = useState<"block" | "force">(draft?.mode ?? "block");
+  const [force, setForce] = useState<Force>(draft?.force ?? "BUY");
   const [ack, setAck] = useState(false);
   useEffect(() => {
     setForm((f) => ({ ...f, bots: f.bots.length ? f.bots : bots.map((b) => b.name), note: draft?.note ?? f.note, source: draft?.source ?? null }));
   }, [bots.length, draft?.note, draft?.source]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setAck(false), [mode, force, form.bots.join(",")]);  // đổi chiều / bot → xác nhận lại
-  const add = useAction(actions.addBias, { success: () => "Đã lưu điều chỉnh — bot áp dụng từ tín hiệu kế tiếp", invalidate: [["bias"]] });
+  const add = useAction(actions.addBias, { success: () => "Đã lưu điều chỉnh — bot áp dụng từ tín hiệu kế tiếp", invalidate: INVALIDATE });
   const set = (patch: Partial<BiasRequest>) => setForm((f) => ({ ...f, ...patch }));
   const forcing = mode === "force";
   const hasEnd = form.release_above != null || form.release_below != null || !!form.hours;  // ít nhất một điều kiện kết thúc
@@ -153,7 +165,7 @@ export function BiasForm({ draft, onDone }: { draft?: BiasDraft; onDone?: () => 
         value={form.note} onChange={(e) => set({ note: e.currentTarget.value })} />
       {forcing && <ForceWarning bots={form.bots} force={force} ack={ack} onAck={setAck} />}
       <Button size="xs" disabled={!valid} loading={add.isPending} color={forcing ? "orange" : undefined}
-        onClick={() => add.mutate(body, { onSuccess: () => { set({ note: "", source: null }); setAck(false); onDone?.(); } })}>
+        onClick={() => add.mutate(body, { onSuccess: (item) => { set({ note: "", source: null }); setAck(false); onDone?.(item); } })}>
         {forcing ? `Xác nhận ép ${force}` : "Lưu điều chỉnh"}
       </Button>
     </Stack>
@@ -162,8 +174,8 @@ export function BiasForm({ draft, onDone }: { draft?: BiasDraft; onDone?: () => 
 
 /** Điều chỉnh xu hướng bằng tay: chỉ chặn lệnh, không bao giờ tự mở lệnh. */
 /** Đang ép chiều: báo rõ ở đầu thẻ + nút bỏ ép trên mọi bot (bot quay lại bộ lọc chiều của chính nó). */
-function ForceBanner({ items }: { items: BiasItem[] }) {
-  const endAll = useAction(actions.endForce, { success: () => "Đã bỏ ép chiều — bot quay lại theo xu hướng", invalidate: [["bias"]] });
+export function ForceBanner({ items }: { items: BiasItem[] }) {
+  const endAll = useAction(actions.endForce, { success: () => "Đã bỏ ép chiều — bot quay lại theo xu hướng", invalidate: INVALIDATE });
   const dirs = [...new Set(items.map((i) => i.force))].join(" / ");
   const bots = [...new Set(items.map((i) => label(BOT_LABEL, i.bot)))].join(", ");
   return (
@@ -171,6 +183,22 @@ function ForceBanner({ items }: { items: BiasItem[] }) {
       <Group justify="space-between" gap={6} wrap="nowrap">
         <Text size="xs">{bots} · {conditions(items[0])}</Text>
         <Button size="xs" color="orange" loading={endAll.isPending} onClick={() => endAll.mutate()}>Bỏ ép chiều</Button>
+      </Group>
+    </Alert>
+  );
+}
+
+/** Có cập nhật tin / channel chưa chốt (menu "Tin & kênh") → nhắc ngay trên thẻ, cùng đề xuất. */
+function OutlookNotice() {
+  const o = useOutlook().data;
+  const { setPage } = useUi();
+  if (!o?.pending) return null;
+  return (
+    <Alert color="red" variant="light" p="xs" mb="sm" title="Có cập nhật tin / channel chưa chốt xu hướng">
+      <Group justify="space-between" gap={6} wrap="nowrap">
+        <Text size="xs">{o.proposal ? `Đề xuất ưu tiên ${o.proposal}` : "Đề xuất để bot tự quyết"} · điểm {o.score > 0 ? "+" : ""}{o.score}.
+          Chặn / ép ở đây cũng tính là đã quyết.</Text>
+        <Button size="xs" variant="light" color="red" onClick={() => setPage("telegram")}>Xem nhận xét</Button>
       </Group>
     </Alert>
   );
@@ -188,6 +216,7 @@ export function BiasPanel() {
       <Text size="xs" c="dimmed" mb="xs">
         Chặn một chiều, hoặc ép bot chỉ vào theo chiều bạn chọn (bỏ qua bộ lọc chiều), tới khi giá đóng cửa phá mốc hoặc hết giờ.
       </Text>
+      <OutlookNotice />
       {forcing.length > 0 && <ForceBanner items={forcing} />}
       <Stack gap={6} mb="sm">
         {active.length ? active.map((i) => <BiasRow key={`${i.bot}-${i.id}`} item={i} />)

@@ -43,6 +43,7 @@ class Force:
     overrides: dict          # khoá phương pháp → giá trị ghi đè (dict gộp vào khối cũ, None = tắt khối)
     item_id: str
     note: str = ""
+    skip_learning: bool = False  # tín hiệu chiều ép không cần qua lớp học (`bot_common.manual_force.skip_learning`)
 
 
 FILTER_LABEL = {"trend_filter": "lọc EMA xu hướng", "macro": "lọc vĩ mô", "channel": "kênh D1",
@@ -74,6 +75,16 @@ def force_orders(normal: list[Order], forced: list[Order], force: Force, skipped
     extra = [dataclasses.replace(o, reasons=(*o.reasons, reason), meta={**o.meta, "manual_force": force.item_id})
              for o in forced if o.direction == force.direction and o.key not in keys]
     return sorted(normal + extra, key=lambda o: o.time)
+
+
+def exempt_learning(orders: list[Order], experience: Experience, lc: dict, force: Force) -> list[Order]:
+    """Tín hiệu chiều ép mà lớp học sẽ chặn → miễn (`no_learning`), ghi lý do + meta `manual_force` (chỉ có nhờ ép)."""
+    _, gated = gate([o for o in orders if o.direction == force.direction], experience, lc)
+    why = {x.order.key: x.reason for x in gated}
+    head = f"Ép {force.direction.name} bằng tay (#{force.item_id}): bỏ qua lớp học"
+    return [dataclasses.replace(o, reasons=(*o.reasons, f"{head} ({why[o.key]})"),
+                                meta={**o.meta, "no_learning": True, "manual_force": force.item_id})
+            if o.key in why else o for o in orders]
 
 
 class OneEngine:
@@ -121,7 +132,7 @@ class OneEngine:
     # ---------- quyết định ----------
     def decide(self, data: MarketData, since: pd.Timestamp, force: Force | None = None) -> list[Decision]:
         """Tín hiệu hình thành sau `since`, kèm lý do bị lọc (nếu có). `force`: thêm tín hiệu chiều ép mà các bộ lọc
-        chiều đã bỏ (vẫn qua lớp học và mọi bộ lọc khác)."""
+        chiều đã bỏ (vẫn qua mọi bộ lọc khác; lớp học được miễn nếu `force.skip_learning`)."""
         orders = [o for o in self._signals(data, since) if o.time > since]
         if force is not None:
             params = force_params(self.p, force.overrides)
@@ -140,6 +151,8 @@ class OneEngine:
         if self.p.get("learning"):
             if self._experience is None:
                 raise RuntimeError("chưa có kinh nghiệm: gọi refresh_experience trước")
+            if force is not None and force.skip_learning:
+                orders = exempt_learning(orders, self._experience, self.p["learning"], force)
             orders, gated = gate(orders, self._experience, self.p["learning"])
             dropped += gated
         return [Decision(o, None) for o in orders] + [Decision(o.order, o.reason) for o in dropped]

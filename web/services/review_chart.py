@@ -74,6 +74,11 @@ def _signal(journal: Journal, key: int) -> dict | None:
     item = {"row": s, "direction": 1 if s["direction"] == "BUY" else -1, "entry_time": s["time"], "entry": s.get("entry"),
             "sl": s.get("sl"), "sl_now": None, "tp": s.get("tp1"), "exit_time": None, "exit_price": None, "r": None,
             "open": False}
+    meta = _json(s.get("meta")) or {}
+    if item["entry"] is None and meta.get("entry") is not None:  # tín hiệu ONE bị bỏ: giá vào/SL tham chiếu từ meta
+        item["entry"] = float(meta["entry"])
+        if meta.get("sl_dist"):
+            item["sl"] = item["entry"] - item["direction"] * float(meta["sl_dist"])
     if s.get("accepted") and s.get("setup_key"):  # tín hiệu ONE không ghi giá vào/SL: lấy từ lệnh đã khớp
         made = journal.rows("SELECT * FROM trades WHERE setup_key = ? AND run_id IS ? ORDER BY id LIMIT 1",
                             [s["setup_key"], s.get("run_id")])

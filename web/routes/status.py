@@ -81,8 +81,9 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
                             "ORDER BY time DESC LIMIT 1")
         open_legs = journal.rows("SELECT COUNT(*) AS n FROM live_legs WHERE status = 'open'")[0]["n"]
         heartbeat, experience = journal.get_kv("heartbeat"), journal.get_kv("experience")
-        late = journal.get_kv("late_candidates")
         skipped = late_dismiss.dismissed(journal)
+        late = _with_signal_ids(journal, [i for i in _late_items(journal.get_kv("late_candidates"), now)
+                                          if i["key"] not in skipped])
         guard = journal.get_kv("news_guard")
         initial = journal.get_kv("live_initial_equity")
         share = float(journal.get_kv("capital_share") or 1.0)
@@ -115,7 +116,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         "last_signal": last[0] if last else None, "initial_equity": float(initial) * share if initial else None,
         "capital_share": share,
         "experience": json.loads(experience) if experience else {},
-        "late": [i for i in _late_items(late, now) if i["key"] not in skipped],
+        "late": late,
         "news_guard": json.loads(guard) if guard else None,
     }
 
@@ -125,6 +126,17 @@ def _late_items(raw: str | None, now: pd.Timestamp) -> list[dict]:
     data = json.loads(raw) if raw else {}
     return [{**item, "checked_at": data.get("checked_at")} for item in data.get("items", [])
             if pd.Timestamp(item["expires"]) > now]
+
+
+def _with_signal_ids(journal, items: list[dict]) -> list[dict]:
+    """Gắn id dòng `signals` (tín hiệu bot đã ghi) để giao diện mở chart tương tác `/api/review-chart/signal/...`."""
+    if not items:
+        return items
+    keys = [i["key"] for i in items]
+    rows = journal.rows(f"SELECT setup_key, MAX(id) AS id FROM signals WHERE setup_key IN ({','.join('?' * len(keys))}) "
+                        "GROUP BY setup_key", keys)
+    ids = {r["setup_key"]: r["id"] for r in rows}
+    return [{**i, "signal_id": ids.get(i["key"])} for i in items]
 
 
 class LateRequest(BaseModel):

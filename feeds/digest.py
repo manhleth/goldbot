@@ -26,6 +26,7 @@ TEMPLATE = {
     "channel_view": "Channel nhận định gì (chiều, vùng vào, mục tiêu, mốc vô hiệu, khung) — tóm tắt 1–3 câu",
     "my_view": "Nhận xét của Claude: đồng thuận/mâu thuẫn với bối cảnh bot, vì sao, rủi ro",
     "stance": "agree | disagree | neutral | not_analysis",
+    "direction": "BUY | SELL | NEUTRAL (channel nghiêng vàng tăng / giảm / không rõ; bỏ trống nếu not_analysis)",
     "proposal": {"block": "BUY | SELL | BOTH", "release_above": None, "release_below": None, "hours": 48,
                  "note": "lý do"},
     "levels": [{"kind": "zone | line | level", "price": 0.0, "price2": None, "label": "vd kháng cự D1"}],
@@ -98,6 +99,8 @@ def import_file(db: str, path: Path) -> int:
                 raise ValueError(f"đề xuất không hợp lệ ở {r['channel']}/{r['post_id']}: {p}")
         if r.get("stance") not in ("agree", "disagree", "neutral", "not_analysis"):
             raise ValueError(f"stance không hợp lệ ở {r['channel']}/{r['post_id']}")
+        if r.get("direction") not in (None, "BUY", "SELL", "NEUTRAL"):
+            raise ValueError(f"direction không hợp lệ ở {r['channel']}/{r['post_id']}")
     with FeedStore(db) as store:
         return store.save_analyses(rows)
 

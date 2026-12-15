@@ -33,6 +33,8 @@ export interface LateSignal {
   chase_r: number | null; expires: string; reasons: string[]; checked_at: string | null;
   /** TP tuyệt đối của tín hiệu (null = không đặt TP, dời SL theo swing); meta = hình học mẫu hình + bối cảnh. */
   tp: number | null; meta: Record<string, unknown> | null;
+  /** id dòng `signals` trong journal bot (null = bot chưa ghi) → chart tương tác `/api/review-chart/signal/bot:<tên>/<id>`. */
+  signal_id?: number | null;
 }
 export interface LateResult { id: string; key: string; ok: boolean; reason: string | null }
 export interface CloseResult { id: string; ticket: number; ok: boolean; reason: string | null }
@@ -265,9 +267,31 @@ export interface FeedPost {
 }
 export interface FeedAnalysis {
   analyzed_at: string; channel_view: string; my_view: string; stance: "agree" | "disagree" | "neutral" | "not_analysis";
+  /** Chiều vàng channel nghiêng theo nhận xét (bài cũ: null). */
+  direction?: "BUY" | "SELL" | "NEUTRAL" | null;
   proposal: { block: "BUY" | "SELL" | "BOTH"; release_above: number | null; release_below: number | null; hours: number | null; note: string } | null;
   levels: { kind: string; price: number; price2: number | null; label: string }[];
   lessons: string[]; status: "pending" | "approved" | "dismissed";
+}
+
+/** Menu "Tin & kênh" (GET /api/outlook): nhận xét chung sau mỗi lần cập nhật tin Mỹ / bài channel. */
+export interface OutlookVote { source: string; label: string; direction: number; weight: number; detail: string }
+export type OutlookChoice = "auto" | "block:BUY" | "block:SELL" | "block:BOTH" | "force:BUY" | "force:SELL";
+export interface OutlookDecision {
+  id: number; fingerprint: string; decided_at: string; choice: OutlookChoice; proposal: "BUY" | "SELL" | null;
+  comment: string; bias_id: string | null; note: string;
+}
+export interface Outlook {
+  score: number; proposal: "BUY" | "SELL" | null; against: string[]; comment: string; votes: OutlookVote[];
+  unread: number; fingerprint: string; checked_at: string; news_refreshed: string | null;
+  /** true = có cập nhật mới chưa được người dùng quyết định. */
+  pending: boolean; decisions: OutlookDecision[]; decision_hours: number;
+  /** "Để bot tự quyết": chiều mỗi bot được vào theo bộ lọc chiều của chính nó (nến đã đóng gần nhất). */
+  own: OwnDirection[];
+}
+export interface OwnDirection {
+  bot: string; allow: ("BUY" | "SELL")[]; error?: string;
+  gates: { name: string; allow: ("BUY" | "SELL")[]; detail: string }[];
 }
 
 /** Trang "Đảo chiều" (GET /api/reversals…). Thời gian: Unix giây UTC. */

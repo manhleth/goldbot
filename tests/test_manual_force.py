@@ -77,3 +77,26 @@ def test_engine_decide_with_force_passes_bot_signals_that_trend_filter_dropped()
     decisions = engine.decide(None, T0, Force(Direction.BUY, OVERRIDES, "id1"))
     assert [(d.order.direction, d.reject) for d in decisions] == [(Direction.SELL, None), (Direction.BUY, None)]
     assert decisions[1].order.meta["manual_force"] == "id1"
+
+
+def test_force_skip_learning_exempts_only_forced_direction_that_learning_would_block():
+    from playbook.learning import Experience
+    good = T0 - pd.Timedelta(days=1)
+    exp = Experience({"good@H4": [good] * 5}, {"good@H4": [1.0] * 5})               # flag@H2 chưa có kết quả nháp
+    orders = [_order(Direction.SELL, 1), _order(Direction.BUY, 2), _order(Direction.BUY, 3, "good@H4")]
+
+    def fn(data, p):
+        return Signals(orders, [])
+
+    engine = OneEngine.__new__(OneEngine)
+    engine.p = {"trend_filter": None, "learning": {"min_trades": 5, "window": 20, "min_expectancy": 0.0}}
+    engine.variant, engine.variant_name, engine._fn, engine._cfg, engine._experience = {}, "hold_tf", fn, {}, exp
+    rejects = {d.order.key: d.reject for d in engine.decide(None, T0, Force(Direction.BUY, OVERRIDES, "id1"))}
+    assert list(rejects.values()).count("learning_insufficient") == 2               # mặc định: ép không miễn lớp học
+    decisions = engine.decide(None, T0, Force(Direction.BUY, OVERRIDES, "id1", skip_learning=True))
+    by_key = {d.order.key: d for d in decisions}
+    sell, buy, good_buy = (by_key[o.key] for o in orders)
+    assert sell.reject == "learning_insufficient"                                     # chiều ngược ép vẫn qua lớp học
+    assert buy.reject is None and buy.order.meta["manual_force"] == "id1"
+    assert "Ép BUY bằng tay (#id1): bỏ qua lớp học (learning_insufficient)" in buy.order.reasons
+    assert good_buy.reject is None and "manual_force" not in good_buy.order.meta     # tự qua lớp học: giữ nguyên

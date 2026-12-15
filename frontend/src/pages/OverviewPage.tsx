@@ -1,4 +1,4 @@
-import { Stack, Tabs, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import { useBots } from "../api/hooks";
 import { BiasPanel } from "../components/bots/BiasPanel";
 import { BotCard } from "../components/bots/BotCard";
@@ -8,7 +8,6 @@ import { Split } from "../components/layout/Split";
 import { MarketMapPanel } from "../components/market/MarketMapPanel";
 import { PositionsTable } from "../components/positions/PositionsTable";
 import { SignalFeed } from "../components/signals/SignalFeed";
-import { NewsPanel } from "../components/side/NewsPanel";
 
 function Bots() {
   const { data, isLoading } = useBots();
@@ -42,16 +41,9 @@ export function OverviewPage() {
           <Panel title="Lệnh đang mở">
             <PositionsTable />
           </Panel>
-          <section className="panel">
-            <Tabs defaultValue="signals" className="tabs-fill">
-              <Tabs.List>
-                <Tabs.Tab value="signals">Tín hiệu mới</Tabs.Tab>
-                <Tabs.Tab value="news">Tin kinh tế Mỹ</Tabs.Tab>
-              </Tabs.List>
-              <Tabs.Panel value="signals"><SignalFeed /></Tabs.Panel>
-              <Tabs.Panel value="news"><NewsPanel /></Tabs.Panel>
-            </Tabs>
-          </section>
+          <Panel title="Tín hiệu mới">
+            <SignalFeed />
+          </Panel>
         </Split>
       </Split>
     </Split>
