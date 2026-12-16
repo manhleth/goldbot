@@ -244,6 +244,10 @@ Xem file `config.yaml` ở gốc project (đã mở rộng từ mẫu ban đầu
 - Web KHÔNG tự đặt lệnh: bot live và backtest chạy thành tiến trình con `main.py live|backtest`
   (`web/services/processes.py`); dừng bot = tạo `run/bot.shutdown` để bot thoát êm. Web có kết nối MT5 riêng
   (`web/services/mt5_gateway.py`) chỉ để đọc dữ liệu/tài khoản; không có MT5 thì đọc cache CSV.
+- Hiệu năng web (2026-12-16): kết quả phân tích chỉ phụ thuộc nến đã đóng → cache theo `BarClock.stamp(tf)` + `StampedCache`
+  (`web/services/freshness.py`), không cache theo giây; lấy nến bằng `clock.now()`. Phần nặng mới thêm → đưa vào
+  `AppState._warm_jobs` để tính sẵn (`web.warmup`). Trang mới → khai báo ở `frontend/src/pages/lazyPages.ts`; bảng dài dùng
+  `useGrowingList`.
 - Tin tức (`news/`): feed ForexFactory tuần hiện tại, lưu dồn vào `journal/news.db`; lịch sử cho backtest phải
   nhập CSV (cột time,title,country,impact,forecast,previous). Quy tắc xác định: mỗi tin USD High có
   forecast & previous là số → chiều USD theo `news.usd_rules` → vàng ngược chiều; cộng điểm các tin trong

@@ -2,8 +2,6 @@
 thị trường của trang Tổng quan (xu hướng, vùng S/R mạnh, điểm vào tiềm năng) và phương án từ nét vẽ tay."""
 from __future__ import annotations
 
-import json
-
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -41,12 +39,9 @@ def bot_overlays(mode: str = "bot:swing", run: str | None = None, since: int | N
 def market_map(bot: str = "swing", state: AppState = Depends(get_state)) -> dict:
     """Xu hướng + bộ lọc chiều, vùng S/R mạnh, điểm vào tiềm năng của bot `bot` (web/services/market_map.py)."""
     try:
-        journal = state.journal(f"bot:{bot}")
+        return state.bot_map(bot)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    with journal:
-        experience = json.loads(journal.get_kv("experience") or "{}")
-    return state.market_map.build(bot, experience)
 
 
 @router.get("/drawing-plans")

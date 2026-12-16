@@ -151,12 +151,15 @@ web:
   host: 127.0.0.1           # chỉ truy cập từ máy này
   port: 8000
   cache_seconds: 10         # cache dữ liệu nến cho giao diện
+  bar_probe_seconds: 3      # hỏi MT5 có nến M15 mới đóng chưa tối đa mỗi N giây (bản đồ, lớp vẽ… chỉ tính lại khi có nến mới)
+  warmup:                   # tính sẵn ở nền lúc web khởi động + mỗi nến M15 mới, để mở trang là có ngay (web/services/warmup.py)
+    enabled: true
+    poll_seconds: 5
   chart_timeframes: [M5, M15, H1, H4, D1, W1]   # khung chọn được trên chart chính (cần có trong data.history_bars)
   bot_overlays:             # lớp vẽ của bot trên chart chính (vùng S/R cứng, trendline đa tỉ lệ, setup đã quét)
     default_method: one_swing        # nguồn "live" cũ hoặc run không ghi phương pháp
     trendlines_from: one_swing_tl    # phương pháp trong playbook.yaml lấy cấu hình `tl_scales`
     history_days: 400                # nến M15 để dựng vùng/trendline (như signal_days của bot)
-    cache_seconds: 300               # vùng/trendline chỉ đổi khi có nến H4/D1 mới
     extend_bars: 12                  # kéo dài vùng / đường đang hiệu lực thêm N nến khung của nó về bên phải
     zones_each_side: 2               # số vùng S/R gần nhất vẽ mỗi phía (kháng cự trên, hỗ trợ dưới) của khung chart
     lines_each_side: 1               # số trendline quan trọng nhất mỗi phía (nối đáy / nối đỉnh) của khung chart
@@ -218,7 +221,6 @@ web:
     session: asia           # đỉnh/đáy phiên (sessions.windows) gần nhất đã kết thúc; null = tắt
     session_tfs: [M5, M15, H1]   # chỉ vẽ đỉnh/đáy phiên trên các khung này
   market_map:               # trang Tổng quan → "Bản đồ thị trường" (web/services/market_map.py), tính bằng code bot
-    cache_seconds: 120      # tính lại tối đa mỗi N giây (chỉ đổi khi có nến M15 mới)
     trend_tfs: [D1, H4, H1] # khung hiển thị xu hướng EMA
     ema: [50, 200]          # EMA nhanh / chậm (cùng quy tắc lọc EMA của bot: close & EMA nhanh cùng phía EMA chậm)
     zones_each_side: 3      # số vùng S/R mạnh gần nhất mỗi phía (vùng như lớp S/R trên chart: web.bot_overlays.sr)
@@ -250,7 +252,6 @@ web:
     timeframes: [H1, H4]
     since: "2025-01-01"              # các đường xuất hiện từ ngày này
     warmup_days: 60                  # nến làm nóng trước `since` (đủ cửa sổ mẫu hình H4)
-    cache_seconds: 900
     pad_before: 40                   # số nến trước điểm neo đầu trên chart
     pad_after: 30                    # số nến sau lúc kết thúc theo dõi
     max_bars: 600
@@ -282,7 +283,7 @@ web:
     periods: [90, 180, 365, 730, 3700]  # số ngày gần nhất để quét tín hiệu (3700 ≈ 10 năm, từ cache dài)
     default_period: 2                # chỉ số trong periods (365 ngày)
     history_days: 420                # nến làm nóng trước kỳ quét (vùng W1 cần 52 tuần, D1 250 ngày)
-    cache_seconds: 600
+    refresh_tf: H1                   # quét lại khi khung này có nến mới đóng
     chart_tfs: [M15, H1, H2, H4, D1]
     pad_before: 500                  # số nến trước điểm đầu mẫu hình / CHoCH trên chart
     pad_after: 200                   # số nến sau điểm thoát

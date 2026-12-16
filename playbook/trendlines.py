@@ -11,6 +11,7 @@ và râu của chúng không làm hỏng đường (vẫn được đếm là đ
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 
 import numpy as np
@@ -69,7 +70,7 @@ class LineRules:
 def _channel(line: Line, side: Direction, opposite: list[int], prices: np.ndarray, tol: float,
              min_touches: int) -> float | None:
     """Khoảng cách kênh: đỉnh (BUY) xa đường nhất sau điểm đầu; đủ số điểm chạm thì là kênh."""
-    pts = [o for o in opposite if o > line.i1]
+    pts = opposite[bisect_right(opposite, line.i1):]  # vị trí swing tăng dần
     if len(pts) < min_touches:
         return None
     dist = (prices[pts] - line.value(pts)) * side
@@ -89,6 +90,21 @@ def channel_width(df: pd.DataFrame, line: Line, side: Direction | int, swing: in
     return _channel(line, Direction(int(side)), pts, df[col].to_numpy(float), tol, min_touches)
 
 
+def _touches(recent: list[int], prices: np.ndarray, a: int, b: int, pa: float, slope: float, side: int, tol: float,
+             good: np.ndarray | None) -> int | None:
+    """Số swing trong [a, b] nằm trên đường trong dung sai; None = có swing (nến tốt) xuyên đường quá dung sai."""
+    touches = 0
+    for q in recent:
+        if not a <= q <= b:
+            continue
+        gap = (float(prices[q]) - (pa + slope * (q - a))) * side  # >0: nằm đúng phía; <0: xuyên đường
+        if gap < -tol and (good is None or good[q]):
+            return None
+        if abs(gap) <= tol:
+            touches += 1
+    return touches
+
+
 def _candidate(pivots: list[int], prices: np.ndarray, opposite: list[int], opp_prices: np.ndarray,
                closes: np.ndarray, k: int, side: Direction, tol: float, rules: LineRules, atr: float,
                good: np.ndarray | None = None) -> Line | None:
@@ -105,18 +121,14 @@ def _candidate(pivots: list[int], prices: np.ndarray, opposite: list[int], opp_p
             continue
         if rules.max_slope_atr is not None and abs(prices[b] - prices[a]) > rules.max_slope_atr * atr * (b - a):
             continue
-        probe = Line(a, prices[a], b, prices[b], 0)
-        on = [p for p in recent if a <= p <= b]
-        gap = (prices[on] - probe.value(on)) * side  # >0: nằm đúng phía; <0: xuyên đường
-        pierced = gap < -tol if good is None else (gap < -tol) & good[on]
-        if pierced.any():
+        pa = float(prices[a])
+        slope = (float(prices[b]) - pa) / (b - a)
+        touches = _touches(recent, prices, a, b, pa, slope, side, tol, good)
+        if touches is None or touches < rules.min_touches or (best is not None and touches <= best.touches):
             continue
-        idx = np.arange(a + 1, k + 1)
-        if ((closes[idx] - probe.value(idx)) * side < 0).any():
+        if ((closes[a + 1:k + 1] - (pa + slope * np.arange(1, k + 1 - a))) * side < 0).any():
             continue
-        touches = int((np.abs(gap) <= tol).sum())
-        if touches >= rules.min_touches and (best is None or touches > best.touches):
-            best = Line(a, prices[a], b, prices[b], touches)
+        best = Line(a, prices[a], b, prices[b], touches)
     if best is None:
         return None
     width = _channel(best, side, opposite, opp_prices, tol, rules.channel_min_touches)
@@ -157,7 +169,7 @@ def build(df: pd.DataFrame, swing: int, rules: LineRules, break_atr: float, atr_
             line = active[side]
             if line is None:
                 continue
-            v = float(line.value(k))
+            v = float(line.p1 + line.slope * (k - line.i1))
             if np.isfinite(atr[k]) and (v - closes[k]) * side > break_atr * atr[k]:
                 breaks.append(LineBreak(k, line, side))
                 active[side] = None

@@ -20,6 +20,7 @@ cạnh mẫu hình hai cạnh giữ theo `anchor`.
 from __future__ import annotations
 
 import dataclasses
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 
 import numpy as np
@@ -85,8 +86,20 @@ def _neck_bars(df: pd.DataFrame, bars: Bars, p: dict) -> Bars:
 
 def _recent(pivots: list[int], last: int, confirm: int, window: int, limit: int) -> list[int]:
     """Swing đã xác nhận tới nến `last` (s + confirm <= last), nằm trong `window` nến gần nhất, tối đa `limit` điểm."""
-    out = [s for s in pivots if last - window <= s <= last - confirm]
-    return out[-limit:]
+    return pivots[bisect_left(pivots, last - window):bisect_right(pivots, last - confirm)][-limit:]  # pivots tăng dần
+
+
+def _touches(xs: list[int], ys: list[float], ia: int, slope: float, side: int, tol: float, pierce: float,
+             solid: set[int]) -> int | None:
+    """Số swing (từ điểm neo đầu `ia`) nằm trên đường trong dung sai; None = có swing `solid` vượt cạnh quá `pierce`."""
+    a, pa, touches = xs[ia], ys[ia], 0
+    for i in range(ia, len(xs)):
+        gap = (ys[i] - (pa + slope * (xs[i] - a))) * side  # >0: vượt ra ngoài cạnh
+        if gap > pierce and i in solid:
+            return None
+        if abs(gap) <= tol:
+            touches += 1
+    return touches
 
 
 PICK = {"touches": lambda e: (e.touches, -e.i1), "longest": lambda e: (-e.i1, e.touches)}
@@ -100,27 +113,31 @@ def _edge(bars: Bars, side: int, last: int, p: dict, tol: float, break_tol: floa
     pierce = tol * p.get("pierce_atr", p["zone_atr"]) / p["zone_atr"]
     pick = PICK.get(p.get("edge_pick", "newest"))
     good = bars.good_high if side == UPPER else bars.good_low
-    anchors = pts if good is None else [q for q in pts if good[q]]
+    steep = p.get("max_slope_atr")
+    max_slope = None if steep is None else steep * tol / p["zone_atr"]
+    # Vài điểm swing mỗi lần gọi nhưng hàm được gọi hàng chục nghìn lần → số Python thuần nhanh hơn mảng numpy nhỏ; kiểm
+    # tra rẻ (điểm swing) trước, quét giá đóng cửa sau cùng và chỉ khi đường đó tốt hơn đường đang giữ.
+    xs = [int(q) for q in pts]
+    ys = [float(prices[q]) for q in xs]
+    anchors = [i for i, q in enumerate(xs) if good is None or good[q]]
+    solid = set(anchors)  # swing nến xấu: râu không làm hỏng cạnh
     best: Edge | None = None
     for j in range(len(anchors) - 1, 0, -1):
-        b = anchors[j]
-        for a in anchors[:j]:
-            line = Edge(a, prices[a], b, prices[b], 0)
-            on = [q for q in pts if q >= a]
-            gap = (np.array([prices[q] - line.value(q) for q in on])) * side  # >0: vượt ra ngoài cạnh
-            if ((gap > pierce) if good is None else (gap > pierce) & good[on]).any():
-                continue
-            seg = np.arange(a, last + 1)
-            if ((bars.c[seg] - (line.p1 + line.slope * (seg - a))) * side > break_tol).any():
-                continue
-            touches = int((np.abs(gap) <= tol).sum())
-            if touches < min_touches:
-                continue
-            if p.get("max_slope_atr") is not None and abs(line.slope) > p["max_slope_atr"] * tol / p["zone_atr"]:
+        ib = anchors[j]
+        for ia in anchors[:j]:
+            a, pa = xs[ia], ys[ia]
+            slope = (ys[ib] - pa) / (xs[ib] - a)
+            if max_slope is not None and abs(slope) > max_slope:
                 continue  # đường quá dốc (> N × ATR mỗi nến) dễ gãy — trendline chuẩn: độ dốc vừa phải
-            edge = Edge(a, prices[a], b, prices[b], touches)
-            if best is None or (pick(edge) > pick(best) if pick else touches > best.touches):
-                best = edge
+            touches = _touches(xs, ys, ia, slope, side, tol, pierce, solid)
+            if touches is None or touches < min_touches:
+                continue
+            edge = Edge(pts[ia], prices[a], pts[ib], prices[xs[ib]], touches)
+            if best is not None and not (pick(edge) > pick(best) if pick else touches > best.touches):
+                continue
+            if ((bars.c[a:last + 1] - (pa + slope * np.arange(last + 1 - a))) * side > break_tol).any():
+                continue
+            best = edge
         if best is not None and pick is None:
             return best  # newest: ưu tiên đường có điểm thứ hai mới nhất
     return best

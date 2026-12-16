@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,11 +22,12 @@ from playbook.orders import LIMIT, MARKET, Order
 from playbook.portfolio import Limits, simulate
 from playbook.reversal_zone import (REJECT_LABELS, atr_lookup, hold_delta, plan_atr, plan_trade, reversal_signals,
                                     with_sl)
-from playbook.runner import build_market, load_playbook
+from playbook.runner import build_market, file_stamp, load_playbook
 from playbook.simulator import Bars, OrderSimulator
 from playbook.simulator import Outcome as SimOutcome
 from playbook.sr_zones import ZoneBook, build_book
 from risk.sizing import SymbolSpec, capped, cent_account
+from web.services.freshness import BarClock, StampedCache
 from web.services.mt5_gateway import MT5Gateway
 from web.services.reversal_story import build_story
 from web.services.signal_chart import BASE_TF, base_frame
@@ -160,7 +160,6 @@ def matches(item: dict, direction: str | None, status: str | None, kind: str | N
 
 @dataclass
 class _Snapshot:
-    at: float
     data: MarketData
     items: list[dict]
     orders: dict[str, dict[str, Order]]   # tín hiệu → tổ hợp → lệnh
@@ -176,19 +175,21 @@ class _Snapshot:
 
 class ReversalLab:
     """Tính tín hiệu theo phương pháp (khối `reversal` trong playbook.yaml) trên nến M15 (MT5, không có thì cache);
-    cache theo (phương pháp, số ngày) trong `cache_seconds`. Backtest các cách trade bằng tiền: bộ mô phỏng lệnh của
+    cache theo (phương pháp, số ngày) tới khi có nến `refresh_tf` mới đóng hoặc playbook.yaml đổi. Backtest các cách trade bằng tiền: bộ mô phỏng lệnh của
     backtest chính (spread + trượt giá, lot làm tròn, lãi kép theo % equity của phương pháp × `risk_mult`)."""
 
-    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path) -> None:
+    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path, clock: BarClock) -> None:
         self._cfg = cfg
+        self._clock = clock
         self._lc = cfg["web"]["reversal_lab"]
         self._gateway = gateway
         self._root = root
         self._lock = threading.Lock()
-        self._cache: dict[tuple[str, int], _Snapshot] = {}
+        self._cache = StampedCache()
+        self._path = root / cfg["bot_common"]["playbook"]
 
     def _playbook(self) -> dict:
-        return load_playbook(self._root / self._cfg["bot_common"]["playbook"])
+        return load_playbook(self._path)
 
     def methods(self) -> list[dict]:
         """Phương pháp có khối `reversal.trade` (dùng được cho trang này)."""
@@ -230,7 +231,7 @@ class ReversalLab:
             raise ValueError(f"Phương pháp {method} không có khối reversal.trade trong playbook.yaml")
         p = {**pb["common"], **pb["methods"][method]}
         rc, tc = p["reversal"], p["reversal"]["trade"]
-        now = pd.Timestamp.now(tz="UTC")
+        now = self._clock.now()
         since = now - pd.Timedelta(days=days)
         market = self._market(since - pd.Timedelta(days=self._lc["history_days"]), now)
         if market is None:
@@ -257,16 +258,12 @@ class ReversalLab:
                              "timeframes": rc["patterns"]["timeframes"]},
                    "data_end": _ts(data.frame(BASE_TF)["time"].iat[-1]),
                    "variants": {"entry": ENTRY_MODES, "sl": SL_MODES, "tp": TP_MODES, "plan": plan_key(tc)}}
-        return _Snapshot(time.monotonic(), data, items, orders, book, rc, sim, limits, spec, settings, payload)
+        return _Snapshot(data, items, orders, book, rc, sim, limits, spec, settings, payload)
 
     def _snapshot(self, method: str, days: int) -> _Snapshot:
         with self._lock:
-            hit = self._cache.get((method, days))
-            if hit and time.monotonic() - hit.at < self._lc["cache_seconds"]:
-                return hit
-            snap = self._compute(method, days)
-            self._cache[(method, days)] = snap
-            return snap
+            stamp = (self._clock.stamp(self._lc["refresh_tf"]), file_stamp(self._path))
+            return self._cache.get((method, days), stamp, lambda: self._compute(method, days))
 
     def signals(self, method: str, days: int) -> dict:
         return self._snapshot(method, days).payload

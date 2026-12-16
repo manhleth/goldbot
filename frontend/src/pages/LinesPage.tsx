@@ -3,6 +3,7 @@ import { ActionIcon, Badge, Group, ScrollArea, SegmentedControl, Stack, Switch, 
 import { IconChevronLeft, IconChevronRight, IconPencil } from "@tabler/icons-react";
 import { useLineChart, useLineOptions, useLines, useReviewed } from "../api/hooks";
 import type { LineItem, LineOptions, LineReviewItem, LineSummary } from "../api/types";
+import { useGrowingList } from "../components/common/useGrowingList";
 import { Panel } from "../components/layout/Panel";
 import { Split } from "../components/layout/Split";
 import { ReviewWorkbench, type ChartMark } from "../components/trades/ReviewPanel";
@@ -49,7 +50,9 @@ function SummaryLine({ items }: { items: LineItem[] }) {
 function LineTable({ items, selected, onPick, reviewed }: {
   items: LineItem[]; selected: string | null; onPick: (id: string) => void; reviewed: Set<string>;
 }) {
+  const { visible, sentinel } = useGrowingList(items, items.findIndex((it) => it.id === selected));
   return (
+    <>
     <Table striped highlightOnHover verticalSpacing={4} fz="xs" stickyHeader>
       <Table.Thead>
         <Table.Tr>
@@ -58,7 +61,7 @@ function LineTable({ items, selected, onPick, reviewed }: {
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {items.map((it) => (
+        {visible.map((it) => (
           <Table.Tr key={it.id} onClick={() => onPick(it.id)} style={{ cursor: "pointer" }}
             bg={it.id === selected ? "var(--mantine-color-blue-light)" : undefined}>
             <Table.Td style={{ whiteSpace: "nowrap" }}>{dateShort(it.time)} {new Date(it.time * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</Table.Td>
@@ -82,6 +85,8 @@ function LineTable({ items, selected, onPick, reviewed }: {
         ))}
       </Table.Tbody>
     </Table>
+    {sentinel}
+    </>
   );
 }
 
@@ -158,7 +163,7 @@ export function LinesPage() {
             <Switch size="xs" label="Chưa nhận xét" checked={filters.unreviewed} onChange={(e) => set("unreviewed", e.currentTarget.checked)} />
           </Group>
           <SummaryLine items={items} />
-          {list.isLoading && <Text size="sm" c="dimmed">Đang dựng lại các đường (lần đầu mất khoảng 10 giây)…</Text>}
+          {list.isLoading && <Text size="sm" c="dimmed">Đang dựng lại các đường (lần đầu mất vài giây)…</Text>}
           {list.error && <Text size="sm" c="red">{list.error.message}</Text>}
           {list.data && !items.length && <Text size="sm" c="dimmed">Không có đường khớp bộ lọc.</Text>}
         </Stack>

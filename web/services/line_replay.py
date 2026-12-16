@@ -4,7 +4,6 @@ kiểm chứng độ chính xác. Chỉ hiển thị; bot không dùng."""
 from __future__ import annotations
 
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,8 +13,9 @@ from core.timeframes import tf_delta
 from data.history import load_spec, spec_path
 from playbook import line_events as LE
 from playbook.common import MarketData
-from playbook.runner import build_market, load_playbook
+from playbook.runner import build_market, file_stamp, load_playbook
 from web.services.bot_overlays import channel_params, line_rules
+from web.services.freshness import BarClock, StampedCache
 from web.services.mt5_gateway import MT5Gateway
 from web.services.signal_chart import BASE_TF, base_frame
 
@@ -47,22 +47,22 @@ def summary(items: list[dict]) -> dict:
 
 @dataclass
 class _Snapshot:
-    at: float
     data: MarketData
     items: list[dict]
 
 
 class LineReplay:
-    """Tính theo khung, cache `cache_seconds`; nến M15 từ MT5 (thiếu thì cache dài), khung lớn gộp như bot."""
+    """Tính theo khung, tính lại khi khung đó có nến mới đóng hoặc playbook.yaml đổi; nến M15 từ MT5 (thiếu thì cache dài), khung lớn gộp như bot."""
 
-    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path) -> None:
+    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path, clock: BarClock) -> None:
         self._cfg = cfg
+        self._clock = clock
         self._lc = cfg["web"]["line_replay"]
         self._oc = cfg["web"]["bot_overlays"]
         self._gateway = gateway
         self._root = root
         self._lock = threading.Lock()
-        self._cache: dict[str, _Snapshot] = {}
+        self._cache = StampedCache()
 
     def options(self) -> dict:
         lc = self._lc
@@ -70,7 +70,7 @@ class LineReplay:
                 "verdicts": lc["verdicts"], "error_tags": lc["error_tags"]}
 
     def _market(self) -> MarketData:
-        now = pd.Timestamp.now(tz="UTC")
+        now = self._clock.now()
         start = pd.Timestamp(self._lc["since"], tz="UTC") - pd.Timedelta(days=self._lc["warmup_days"])
         base = base_frame(self._cfg, self._gateway, start, now)
         if base is None or base.empty:
@@ -79,8 +79,6 @@ class LineReplay:
         return build_market(base, BASE_TF, self._cfg, spec, now)[0]
 
     def _compute(self, tf: str) -> _Snapshot:
-        if tf not in self._lc["timeframes"]:
-            raise ValueError(f"Khung {tf} không hỗ trợ")
         pb = load_playbook(self._root / self._cfg["bot_common"]["playbook"])
         p = pb["methods"][self._lc["method"]]
         fallback = pb["methods"][self._oc["trendlines_from"]]
@@ -95,16 +93,14 @@ class LineReplay:
         _, chans = LE.channels(df, cp, swing, set(cc["shapes"]), first, rules)
         lines = LE.trendlines(df, tls["swings"], line_rules(tls, self._oc), tls["break_atr"], tls["atr"], first, rules)
         items = sorted((_item(ev, df, tf) for ev in chans + lines), key=lambda it: it["time"], reverse=True)
-        return _Snapshot(time.monotonic(), data, items)
+        return _Snapshot(data, items)
 
     def _snapshot(self, tf: str) -> _Snapshot:
+        if tf not in self._lc["timeframes"]:
+            raise ValueError(f"Khung {tf} không hỗ trợ")
         with self._lock:
-            hit = self._cache.get(tf)
-            if hit and time.monotonic() - hit.at < self._lc["cache_seconds"]:
-                return hit
-            snap = self._compute(tf)
-            self._cache[tf] = snap
-            return snap
+            stamp = (self._clock.stamp(tf), file_stamp(self._root / self._cfg["bot_common"]["playbook"]))
+            return self._cache.get(tf, stamp, lambda: self._compute(tf))
 
     def items(self, tf: str) -> dict:
         snap = self._snapshot(tf)

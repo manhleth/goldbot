@@ -1,6 +1,7 @@
 """Chạy backtest từng phương pháp sổ tay trên dữ liệu cache, ghi journal (mỗi phương pháp một run)."""
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import logging
@@ -47,8 +48,27 @@ METHODS: dict[str, Callable[[MarketData, dict], Signals]] = {
 HIGHER = ("M15", "M30", "H1", "H2", "H4", "D1")
 
 
+_PLAYBOOKS: dict[Path, tuple[tuple[int, int], dict]] = {}
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # bản C nhanh hơn ~10 lần, cùng kết quả
+
+
+def file_stamp(path: Path) -> tuple[int, int]:
+    """Dấu nhận biết file đã sửa (giờ sửa, dung lượng)."""
+    st = path.stat()
+    return st.st_mtime_ns, st.st_size
+
+
 def load_playbook(path: Path) -> dict:
-    pb = yaml.safe_load(path.read_text(encoding="utf-8"))
+    """playbook.yaml đã kiểm tra; chỉ đọc lại khi file đổi. Trả bản sao để bên gọi sửa thoải mái."""
+    stamp = file_stamp(path)
+    hit = _PLAYBOOKS.get(path)
+    if hit is None or hit[0] != stamp:
+        hit = _PLAYBOOKS[path] = (stamp, _read_playbook(path))
+    return copy.deepcopy(hit[1])
+
+
+def _read_playbook(path: Path) -> dict:
+    pb = yaml.load(path.read_text(encoding="utf-8"), Loader=_YAML_LOADER)  # noqa: S506 — SafeLoader
     unknown = [name for name, p in pb["methods"].items() if p.get("fn", name) not in METHODS]
     if unknown:
         raise ValueError(f"playbook.yaml có phương pháp chưa cài đặt: {unknown}")

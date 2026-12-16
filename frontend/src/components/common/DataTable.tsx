@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Table, Text } from "@mantine/core";
+import { useGrowingList } from "./useGrowingList";
 
 export interface Column<T> {
   key: string;
@@ -18,8 +19,10 @@ interface Props<T> {
 
 export function DataTable<T>({ columns, rows, onRowClick, empty = "Chưa có dữ liệu", rowKey }: Props<T>) {
   const [selected, setSelected] = useState<number | null>(null);
+  const { visible, sentinel } = useGrowingList(rows);
   if (!rows.length) return <Text c="dimmed" size="sm">{empty}</Text>;
   return (
+    <>
     <Table className="table-sticky num" striped highlightOnHover withRowBorders={false} fz="xs" verticalSpacing={4}>
       <Table.Thead>
         <Table.Tr>
@@ -27,7 +30,7 @@ export function DataTable<T>({ columns, rows, onRowClick, empty = "Chưa có d�
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {rows.map((row, i) => (
+        {visible.map((row, i) => (
           <Table.Tr
             key={rowKey ? rowKey(row, i) : i}
             className={onRowClick ? "row-click" : undefined}
@@ -43,5 +46,7 @@ export function DataTable<T>({ columns, rows, onRowClick, empty = "Chưa có d�
         ))}
       </Table.Tbody>
     </Table>
+    {sentinel}
+    </>
   );
 }

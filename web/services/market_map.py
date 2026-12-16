@@ -8,8 +8,8 @@
 Chỉ để xem: bot vẫn chỉ vào lệnh khi nến thật sự đóng và qua mọi bộ lọc (vùng S/R, số lệnh, tin…)."""
 from __future__ import annotations
 
+import json
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -24,11 +24,12 @@ from playbook.macro import macro_series
 from playbook.methods_trendline import line_rules, tl_bounce
 from playbook.methods_unified import TREND_MODES, trend_frame
 from playbook.patterns import Pending, pending
-from playbook.runner import load_playbook
+from playbook.runner import file_stamp, load_playbook
 from playbook.sr_zones import current_zones, obstacle, zone_frame
 from playbook.trend_strength import passes, strength_frame
 from playbook.trendlines import build
 from web.services.bot_overlays import bar_time, key_zones, line_touches, unix_time
+from web.services.freshness import BarClock, StampedCache
 
 B, S = Direction.BUY, Direction.SELL
 TREND_TEXT = {1: "Tăng", -1: "Giảm", 0: "Đan xen"}
@@ -334,14 +335,15 @@ class Snapshot:
 
 
 class MarketMap:
-    """Bản đồ thị trường theo bot (cache `cache_seconds`); `market(days, now)` dựng dữ liệu như bot."""
+    """Bản đồ thị trường theo bot, chỉ tính lại khi có nến M15 mới đóng, playbook.yaml hoặc kinh nghiệm (lớp học)
+    đổi; `market(days, now)` dựng dữ liệu như bot."""
 
-    def __init__(self, cfg: dict, root, market: Callable[[int, pd.Timestamp], MarketData | None]) -> None:
-        self._cfg, self._root, self._market = cfg, root, market
+    def __init__(self, cfg: dict, root, market: Callable[[int, pd.Timestamp], MarketData | None],
+                 clock: BarClock) -> None:
+        self._cfg, self._root, self._market, self._clock = cfg, root, market, clock
         self._mc = cfg["web"]["market_map"]
         self._lock = threading.RLock()
-        self._cache: dict[str, tuple[float, dict]] = {}
-        self._snaps: dict[str, tuple[float, Snapshot]] = {}
+        self._maps, self._snaps = StampedCache(), StampedCache()
         self._macro: dict[str, tuple[pd.Timestamp, pd.DataFrame]] = {}
 
     def _macro_series(self, bot: str, data: MarketData, p: dict) -> pd.DataFrame | None:
@@ -356,45 +358,46 @@ class MarketMap:
         return hit[1]
 
     def snapshot(self, bot: str) -> Snapshot | None:
-        """Dữ liệu + bộ lọc chiều của bot (cache `cache_seconds`); None = không lấy được nến."""
+        """Dữ liệu + bộ lọc chiều của bot ở nến đã đóng gần nhất; None = không lấy được nến."""
+        bc = {**self._cfg["bot_common"], **self._cfg["bots"][bot]}
         with self._lock:
-            hit = self._snaps.get(bot)
-            if hit and time.monotonic() - hit[0] < self._mc["cache_seconds"]:
-                return hit[1]
-            bc = {**self._cfg["bot_common"], **self._cfg["bots"][bot]}
-            pb = load_playbook(self._root / bc["playbook"])
-            p = {**pb["common"], **pb["methods"][bc["method"]], "code": bc["method"]}
-            data = self._market(bc["signal_days"], pd.Timestamp.now(tz="UTC"))
-            if data is None:
-                return None
-            snap = Snapshot(bc, pb, p, data, direction_gates(data, p, self._macro_series(bot, data, p)),
-                            sr_zones(data, p["sr"]) if p.get("sr") else None)
-            self._snaps[bot] = (time.monotonic(), snap)
-            return snap
+            return self._snaps.get(bot, self._stamp(bc), lambda: self._take_snapshot(bot, bc))
+
+    def _stamp(self, bc: dict) -> tuple:
+        return self._clock.stamp(), file_stamp(self._root / bc["playbook"])
+
+    def _take_snapshot(self, bot: str, bc: dict) -> Snapshot | None:
+        pb = load_playbook(self._root / bc["playbook"])
+        p = {**pb["common"], **pb["methods"][bc["method"]], "code": bc["method"]}
+        data = self._market(bc["signal_days"], self._clock.now())
+        if data is None:
+            return None
+        return Snapshot(bc, pb, p, data, direction_gates(data, p, self._macro_series(bot, data, p)),
+                        sr_zones(data, p["sr"]) if p.get("sr") else None)
 
     def build(self, bot: str, experience: dict) -> dict:
         with self._lock:
-            hit = self._cache.get(bot)
-            if hit and time.monotonic() - hit[0] < self._mc["cache_seconds"]:
-                return hit[1]
             snap = self.snapshot(bot)
             if snap is None:
                 return {"bot": bot, "error": "Không lấy được nến (MT5/cache)"}
-            bc, p, data, gates = snap.bc, snap.p, snap.data, snap.gates
-            mc, oc = self._mc, self._cfg["web"]["bot_overlays"]
-            sr = oc.get("sr") or p.get("sr")
-            ctx = EntryContext(gates, experience, p.get("learning"), snap.sr_zones, (p.get("sr") or {}).get("room"),
-                               mc["edge_extend_bars"])
-            base = data.frame(data.base)
-            payload = {
-                "bot": bot, "method": bc["method"], "price": float(base["close"].iat[-1]),
-                "time": base["close_time"].iat[-1].isoformat(),
-                "trend": {"frames": frames_trend(data, mc["trend_tfs"], *mc["ema"]),
-                          "environment": environment(data, p.get("environment")),
-                          "gates": gates, "allowed": [Direction(d).name for d in allowed(gates)]},
-                "zones": zones(data, sr, mc["zones_each_side"], mc["zone_atr_tf"]) if sr else [],
-                "entries": entries(data, p, ctx, mc["entries_limit"]),
-                "notes": entry_notes(bc, p, snap.pb["variants"][bc["variant"]]),
-            }
-            self._cache[bot] = (time.monotonic(), payload)
-            return payload
+            # snapshot giữ nguyên đối tượng tới khi có nến / playbook mới → dùng chính nó làm dấu
+            stamp = (id(snap), self._stamp(snap.bc), json.dumps(experience, sort_keys=True))
+            return self._maps.get(bot, stamp, lambda: self._payload(bot, snap, experience))
+
+    def _payload(self, bot: str, snap: Snapshot, experience: dict) -> dict:
+        bc, p, data, gates = snap.bc, snap.p, snap.data, snap.gates
+        mc, oc = self._mc, self._cfg["web"]["bot_overlays"]
+        sr = oc.get("sr") or p.get("sr")
+        ctx = EntryContext(gates, experience, p.get("learning"), snap.sr_zones, (p.get("sr") or {}).get("room"),
+                           mc["edge_extend_bars"])
+        base = data.frame(data.base)
+        return {
+            "bot": bot, "method": bc["method"], "price": float(base["close"].iat[-1]),
+            "time": base["close_time"].iat[-1].isoformat(),
+            "trend": {"frames": frames_trend(data, mc["trend_tfs"], *mc["ema"]),
+                      "environment": environment(data, p.get("environment")),
+                      "gates": gates, "allowed": [Direction(d).name for d in allowed(gates)]},
+            "zones": zones(data, sr, mc["zones_each_side"], mc["zone_atr_tf"]) if sr else [],
+            "entries": entries(data, p, ctx, mc["entries_limit"]),
+            "notes": entry_notes(bc, p, snap.pb["variants"][bc["variant"]]),
+        }

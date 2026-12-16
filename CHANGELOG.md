@@ -1033,3 +1033,15 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   cam), "Tin & kênh" hiện đúng danh sách điều chỉnh đang chạy + nút kết thúc / bỏ ép như trang chính. Chặn / ép / kết thúc ở
   trang chính sau khi cập nhật xuất hiện cũng tính là đã quyết (bảng `outlook_seen`); trang chính nhắc khi còn chưa quyết.
 - Nhận xét bài channel thêm trường `direction` (BUY | SELL | NEUTRAL): chiều vàng channel nghiêng (bài cũ suy từ đề xuất).
+
+## 2026-12-16 — Tăng tốc web + quét mẫu hình (không đổi quy tắc vào lệnh)
+- Lý do: người dùng thấy mở web lần đầu / chuyển trang chậm. Đo lúc nguội: Tổng quan đầy đủ sau ~9 s, "Kênh & trendline" ~8 s,
+  "Đảo chiều" ~4 s.
+- Quét mẫu hình / trendline (`playbook/patterns._edge`, `_recent`, `playbook/trendlines._candidate`) viết lại cho nhanh ~5 lần
+  (bot, backtest và web dùng chung). Kết quả đối chiếu giống hệt trên 900 ngày M15 (H1/H2/H4) + D1/W1 dài cho mọi phương pháp
+  có mẫu hình trong playbook.yaml → không cần chạy lại backtest.
+- Bản đồ thị trường, lớp vẽ, Kênh & trendline, Đảo chiều: bỏ cache theo giây (`cache_seconds`), chỉ tính lại khi có nến mới
+  đóng hoặc playbook.yaml đổi (`web/services/freshness.py`, giờ theo tick server như bot). Trước đây bản đồ có thể cũ tới 2 phút
+  sau khi nến đóng.
+- Web tính sẵn các phần nặng ở nền lúc khởi động + mỗi nến M15 (`web/services/warmup.py`, `web.warmup`).
+- playbook.yaml chỉ đọc lại khi file đổi. Giao diện tách gói JS theo trang (gói đầu 1,21 MB → 0,73 MB), bảng dài vẽ dần khi cuộn.

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from pathlib import Path
 from typing import Callable
 
@@ -26,10 +25,11 @@ from playbook import indicators as ind
 from playbook.common import MarketData
 from playbook.ichimoku import overlay as ichimoku_overlay
 from playbook.patterns import Edge, pending, scan_all
-from playbook.runner import build_market, load_playbook
+from playbook.runner import build_market, file_stamp, load_playbook
 from playbook.sr_zones import (current_zones, pivot_prices, weekly, zone_absence, zone_departure, zone_frame,
                                zone_tests)
 from playbook.trendlines import Line, LineRules, build, channel_width
+from web.services.freshness import BarClock, StampedCache
 from web.services.mt5_gateway import MT5Gateway
 from web.services.signal_chart import BASE_TF, base_frame
 
@@ -367,30 +367,25 @@ def market_data(cfg: dict, gateway: MT5Gateway, days: int, now: pd.Timestamp) ->
 
 
 class BotOverlays:
-    """Dựng thị trường từ nến M15 (MT5, không có thì cache) và tính vùng/trendline theo phương pháp; cache theo TTL."""
+    """Dựng thị trường từ nến M15 (MT5, không có thì cache) và tính vùng/trendline theo phương pháp; chỉ tính lại khi có
+    nến M15 mới đóng hoặc playbook.yaml đổi."""
 
-    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path) -> None:
+    def __init__(self, cfg: dict, gateway: MT5Gateway, root: Path, clock: BarClock) -> None:
         self._cfg = cfg
+        self._clock = clock
         self._oc = cfg["web"]["bot_overlays"]
         self._gateway = gateway
         self._root = root
         self._lock = threading.Lock()
-        self._cache: dict[str, tuple[float, object]] = {}
+        self._cache = StampedCache()
         self._layers: dict[tuple[str, str], dict] = {}  # (phương pháp, khung) → vùng/trendline ứng viên của thị trường hiện tại
 
-    def _fresh(self, key: str):
-        hit = self._cache.get(key)
-        return hit[1] if hit and time.monotonic() - hit[0] < self._oc["cache_seconds"] else None
-
-    def _market(self) -> MarketData | None:
-        """Dựng một lần mỗi `cache_seconds`, dùng chung cho mọi phương pháp / khung chart."""
-        data = self._fresh("")
-        if data is None:
-            data = market_data(self._cfg, self._gateway, self._oc["history_days"], pd.Timestamp.now(tz="UTC"))
-            if data is not None:
-                self._cache[""] = (time.monotonic(), data)
-                self._layers = {}
-        return data
+    def _market(self, stamp: tuple) -> MarketData | None:
+        """Dựng một lần mỗi nến mới, dùng chung cho mọi phương pháp / khung chart."""
+        def compute() -> MarketData | None:
+            self._layers = {}
+            return market_data(self._cfg, self._gateway, self._oc["history_days"], self._clock.now())
+        return self._cache.get("", stamp, compute)
 
     def _layer(self, method: str, sr: dict | None, tls: dict) -> Layer:
         """`layer_of` có nhớ: khung lớn tính một lần cho mọi khung chart tới khi dựng lại thị trường."""
@@ -405,32 +400,31 @@ class BotOverlays:
     def structure(self, method: str, tf: str | None = None) -> dict:
         """{method, tf, sr, trendlines, ichimoku} cho phương pháp `method` (playbook.yaml): `tf` = khung chart → vùng /
         trendline tính trên đúng khung đó; None → gộp các khung bot dùng (`tf` trả về None)."""
-        key = f"{method}|{tf or ''}"
+        path = self._root / self._cfg["bot_common"]["playbook"]
         with self._lock:
-            hit = self._fresh(key)
-            if hit is not None:
-                return hit
-            pb = load_playbook(self._root / self._cfg["bot_common"]["playbook"])
-            if method not in pb["methods"]:
-                raise ValueError(f"Không có phương pháp {method} trong playbook.yaml")
-            p = pb["methods"][method]
-            fallback = pb["methods"][self._oc["trendlines_from"]]
-            tls = p.get("tl_scales") or fallback["tl_scales"]
-            pc = p.get("patterns") or fallback.get("patterns")
-            data = self._market()
-            if data is None:
-                return {"method": method, "tf": tf, "sr": [], "trendlines": [], "channels": [], "ichimoku": None,
-                        "error": "Không lấy được nến (MT5/cache)"}
-            oc = self._oc
-            sr = oc.get("sr") or p.get("sr")
-            lines = (chart_structure(data, sr, tls, pc, oc, tf, self._layer(method, sr, tls)) if tf else
-                     {"tf": None, "sr": key_zones(data, sr, oc["zones_each_side"], oc["extend_bars"]) if sr else [],
-                      "trendlines": key_trendlines(data, tls, oc), "channels": []})
-            payload = {"method": method, **lines,
-                       "ichimoku": ichimoku_lines(data, p, pb["methods"].get(oc.get("ichimoku_from"), {}),
-                                                  oc["ichimoku_bars"])}
-            self._cache[key] = (time.monotonic(), payload)
-            return payload
+            stamp = (self._clock.stamp(), file_stamp(path))  # playbook đổi → dựng lại cả thị trường + lớp ứng viên
+            found = self._cache.get((method, tf), stamp, lambda: self._compute(path, method, tf, stamp))
+        return found or {"method": method, "tf": tf, "sr": [], "trendlines": [], "channels": [], "ichimoku": None,
+                         "error": "Không lấy được nến (MT5/cache)"}
+
+    def _compute(self, path: Path, method: str, tf: str | None, stamp: tuple) -> dict | None:
+        pb = load_playbook(path)
+        if method not in pb["methods"]:
+            raise ValueError(f"Không có phương pháp {method} trong playbook.yaml")
+        p = pb["methods"][method]
+        fallback = pb["methods"][self._oc["trendlines_from"]]
+        tls = p.get("tl_scales") or fallback["tl_scales"]
+        pc = p.get("patterns") or fallback.get("patterns")
+        data = self._market(stamp)
+        if data is None:
+            return None
+        oc = self._oc
+        sr = oc.get("sr") or p.get("sr")
+        lines = (chart_structure(data, sr, tls, pc, oc, tf, self._layer(method, sr, tls)) if tf else
+                 {"tf": None, "sr": key_zones(data, sr, oc["zones_each_side"], oc["extend_bars"]) if sr else [],
+                  "trendlines": key_trendlines(data, tls, oc), "channels": []})
+        return {"method": method, **lines,
+                "ichimoku": ichimoku_lines(data, p, pb["methods"].get(oc.get("ichimoku_from"), {}), oc["ichimoku_bars"])}
 
 
 def method_of(cfg: dict, journal, mode: str, run: str | None) -> tuple[str, str | None]:

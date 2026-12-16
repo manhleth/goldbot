@@ -1,16 +1,12 @@
-import type { ReactNode } from "react";
-import { ConfigPanel } from "./components/bottom/ConfigPanel";
-import { LogsPanel } from "./components/bottom/LogsPanel";
-import { BacktestPanel } from "./components/bottom/BacktestPanel";
+import { Suspense, useEffect, type ReactNode } from "react";
+import { Text } from "@mantine/core";
 import { NavRail } from "./components/layout/NavRail";
 import { Panel } from "./components/layout/Panel";
 import { TopBar } from "./components/layout/TopBar";
-import { TradesTable } from "./components/trades/TradesTable";
-import { LinesPage } from "./pages/LinesPage";
+import {
+  BacktestPanel, ConfigPanel, LinesPage, LogsPanel, preloadPages, ReversalPage, StatsPage, TelegramPage, TradesTable,
+} from "./pages/lazyPages";
 import { OverviewPage } from "./pages/OverviewPage";
-import { ReversalPage } from "./pages/ReversalPage";
-import { StatsPage } from "./pages/StatsPage";
-import { TelegramPage } from "./pages/TelegramPage";
 import { useUi, type Page } from "./state/ui";
 
 const PAGES: Record<Page, () => ReactNode> = {
@@ -30,12 +26,15 @@ const PAGES: Record<Page, () => ReactNode> = {
 /** Khung app kiểu nền tảng giao dịch desktop: menu icon trái, thanh tài khoản trên, trang nội dung chia vùng kéo được. */
 export default function App() {
   const { page } = useUi();
+  useEffect(() => preloadPages(), []);
   return (
     <div className="shell">
       <NavRail />
       <div className="shell-main">
         <TopBar />
-        <main className="page">{PAGES[page]()}</main>
+        <main className="page">
+          <Suspense fallback={<Text c="dimmed" size="sm" p="md">Đang tải…</Text>}>{PAGES[page]()}</Suspense>
+        </main>
       </div>
     </div>
   );
