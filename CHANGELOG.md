@@ -1045,3 +1045,12 @@ nghẽn ở số mức thanh khoản, yêu cầu nến xác nhận M5 và lọc 
   sau khi nến đóng.
 - Web tính sẵn các phần nặng ở nền lúc khởi động + mỗi nến M15 (`web/services/warmup.py`, `web.warmup`).
 - playbook.yaml chỉ đọc lại khi file đổi. Giao diện tách gói JS theo trang (gói đầu 1,21 MB → 0,73 MB), bảng dài vẽ dần khi cuộn.
+
+## 2026-12-20 — Tùy chọn rủi ro tối đa khi vào lot tối thiểu (mặc định tắt, không đổi kết quả hiện tại)
+- Lý do: máy khách (XM Micro, vốn nhỏ) bỏ các lệnh SL xa vì lot tính theo % rủi ro nhỏ hơn lot tối thiểu của sàn; bot bỏ
+  lệnh mà không ghi gì. Backtest dùng tài khoản cent nên không gặp.
+- `min_lot_max_risk_pct` (playbook.yaml, khối `unified`, mặc định null) và ô "Rủi ro tối đa khi vào lot tối thiểu (% vốn bot)"
+  trên thẻ bot (kv `min_lot_max_risk_pct`, `execution/bot_settings.py`): lot tính ra < tối thiểu → vẫn vào lot tối thiểu nếu
+  lỗ tại SL ≤ N% vốn bot, không thì bỏ. Bot ghi thêm lý do "Vào lot tối thiểu …" vào lệnh, và log cảnh báo kèm số tiền khi
+  bỏ lệnh vì lot. Backtest dùng cùng quy tắc (`Limits.min_lot_risk_pct`, % equity lúc vào lệnh).
+- Chưa backtest trên thông số tài khoản Micro (cần thông số GOLDmicro của máy khách).

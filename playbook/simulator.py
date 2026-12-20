@@ -170,13 +170,14 @@ class OrderSimulator:
         return i, float(price)
 
     # ---------- vòng đời vị thế ----------
-    def run(self, order: Order, risk_money: float | None = None) -> Outcome:
-        """`risk_money` ghi đè số tiền rủi ro mặc định (vd khi tính theo % equity)."""
+    def run(self, order: Order, risk_money: float | None = None, min_lot_max_loss: float | None = None) -> Outcome:
+        """`risk_money` ghi đè số tiền rủi ro mặc định (vd khi tính theo % equity); `min_lot_max_loss`: lot tính ra dưới
+        tối thiểu thì vẫn vào lot tối thiểu nếu lỗ tại SL không vượt số tiền này."""
         risk = order.planned_risk
         if risk is None or not risk > 0:
             return Outcome(order, "skipped", "bad_stop", order.time, order.time)
         base = self._risk_money if risk_money is None else risk_money
-        lot = lot_size(base * order.risk_scale, risk, self._spec, self._min_lot_fallback)
+        lot = lot_size(base * order.risk_scale, risk, self._spec, self._min_lot_fallback, min_lot_max_loss)
         if lot <= 0:
             return Outcome(order, "skipped", "lot_too_small", order.time, order.time)
         fill_index, value = self._fill(order)

@@ -5,6 +5,9 @@
 - % rủi ro đặt tay (`risk_pct`) thay cho `risk_pct` trong playbook.yaml; để trống = theo playbook.
 - Lot tối đa (`max_lot`) và mốc chặn rủi ro theo vốn (`risk_caps`, JSON [[vốn ≥ X$, % tối đa], ...]); để trống =
   theo playbook (`max_lot`, `risk_caps` của phương pháp).
+- Rủi ro tối đa khi vào lot tối thiểu (`min_lot_max_risk_pct`, % vốn bot): lot tính theo % rủi ro nhỏ hơn lot tối thiểu
+  của sàn (SL xa, vốn nhỏ, vd tài khoản XM Micro) → vẫn vào lot tối thiểu nếu lỗ tại SL ≤ mức này, không thì bỏ lệnh;
+  để trống = theo playbook (`min_lot_max_risk_pct`, mặc định null = bỏ lệnh).
 - Số lệnh mở cùng lúc tối đa (`max_positions`, nhóm lệnh chính; nhóm suất riêng `separate_groups` giữ `group_limits`);
   để trống = theo playbook.
 """
@@ -18,6 +21,7 @@ import pandas as pd
 
 KEY_CAPITAL, KEY_SINCE, KEY_RISK = "capital_base", "capital_since", "risk_pct"
 KEY_MAX_LOT, KEY_CAPS, KEY_POSITIONS = "max_lot", "risk_caps", "max_positions"
+KEY_MIN_LOT_RISK = "min_lot_max_risk_pct"
 MAX_RISK_PCT = 50.0
 MAX_POSITIONS = 20
 
@@ -58,6 +62,10 @@ def max_lot(journal: KV, default: float | None) -> float | None:
     return _float(journal.get_kv(KEY_MAX_LOT)) or default
 
 
+def min_lot_risk(journal: KV, default: float | None) -> float | None:
+    return _float(journal.get_kv(KEY_MIN_LOT_RISK)) or default
+
+
 def max_positions(journal: KV, default: int | None) -> int | None:
     raw = journal.get_kv(KEY_POSITIONS)
     return int(raw) if raw else default
@@ -69,8 +77,10 @@ def risk_caps(journal: KV, default) -> list:
 
 
 def save(journal: KV, capital_base: float | None, risk: float | None, now: pd.Timestamp,
-         lot_cap: float | None = None, caps: list | None = None, positions: int | None = None) -> None:
-    """Đặt vốn / % rủi ro / lot tối đa / mốc chặn rủi ro / số lệnh mở tối đa; None = bỏ đặt tay (quay về mặc định).
+         lot_cap: float | None = None, caps: list | None = None, positions: int | None = None,
+         min_lot: float | None = None) -> None:
+    """Đặt vốn / % rủi ro / lot tối đa / mốc chặn rủi ro / số lệnh mở tối đa / rủi ro tối đa khi vào lot tối thiểu;
+    None = bỏ đặt tay (quay về mặc định).
     Mốc: `[]` = không chặn (khác None = dùng mốc trong playbook)."""
     if positions is not None and not 1 <= positions <= MAX_POSITIONS:
         raise ValueError(f"Số lệnh mở tối đa phải trong [1, {MAX_POSITIONS}]")
@@ -79,6 +89,8 @@ def save(journal: KV, capital_base: float | None, risk: float | None, now: pd.Ti
     for threshold, pct in caps or []:
         if not (float(threshold) > 0 and 0 < float(pct) <= MAX_RISK_PCT):
             raise ValueError("Mốc rủi ro: vốn phải > 0 và % trong (0, 50]")
+    if min_lot is not None and not 0 < min_lot <= MAX_RISK_PCT:
+        raise ValueError(f"Rủi ro tối đa khi vào lot tối thiểu phải trong (0, {MAX_RISK_PCT:g}]%")
     if capital_base is not None and capital_base <= 0:
         raise ValueError("Vốn phải > 0")
     if risk is not None and not 0 < risk <= MAX_RISK_PCT:
@@ -89,3 +101,4 @@ def save(journal: KV, capital_base: float | None, risk: float | None, now: pd.Ti
     journal.set_kv(KEY_MAX_LOT, "" if lot_cap is None else f"{lot_cap:g}")
     journal.set_kv(KEY_CAPS, "" if caps is None else json.dumps(caps))  # [] = không chặn, None = theo playbook
     journal.set_kv(KEY_POSITIONS, "" if positions is None else str(int(positions)))
+    journal.set_kv(KEY_MIN_LOT_RISK, "" if min_lot is None else f"{min_lot:g}")

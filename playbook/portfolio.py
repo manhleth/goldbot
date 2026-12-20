@@ -21,13 +21,14 @@ class Limits:
     stacking: str | None = None        # lệnh cùng chiều: None/"all" = vào thêm tự do | "protected" | "none" (stack_reason)
     group_limits: tuple = ()           # ((nhóm meta["group"], số lệnh mở tối đa của nhóm), ...)
     separate: tuple = ()               # nhóm có suất riêng: không tính vào / không bị chặn bởi max_positions (chỉ group_limits)
+    min_lot_risk_pct: float | None = None  # lot tính ra < tối thiểu: vẫn vào lot tối thiểu nếu lỗ tại SL ≤ % equity này
 
     @classmethod
     def from_params(cls, p: Mapping) -> "Limits":
         caps = tuple(tuple(c) for c in (p.get("risk_caps") or []))
         groups = tuple((g, int(n)) for g, n in (p.get("group_limits") or {}).items())
         return cls(p["max_positions"], p.get("max_per_day"), p.get("risk_pct"), p["initial_equity"], caps,
-                   p.get("stacking"), groups, tuple(p.get("separate_groups") or ()))
+                   p.get("stacking"), groups, tuple(p.get("separate_groups") or ()), p.get("min_lot_max_risk_pct"))
 
     def group_cap(self, group: str | None) -> int | None:
         return dict(self.group_limits).get(group) if group else None
@@ -82,12 +83,12 @@ def simulate(orders: list[Order], sim: OrderSimulator, limits: Limits, spec: Sym
         if stacked:
             outcomes.append(Outcome(order, "skipped", stacked))
             continue
-        risk_money = None
+        risk_money = max_loss = None
         if limits.risk_pct is not None:
-            equity = limits.initial_equity + sum(_money(o, spec) for o in filled if o.end <= start)
-            pct = capped_risk(limits.risk_pct, limits.risk_caps, equity)
-            risk_money = max(equity, 0.0) * pct / 100
-        outcome = sim.run(order, risk_money)
+            equity = max(limits.initial_equity + sum(_money(o, spec) for o in filled if o.end <= start), 0.0)
+            risk_money = equity * capped_risk(limits.risk_pct, limits.risk_caps, equity) / 100
+            max_loss = equity * limits.min_lot_risk_pct / 100 if limits.min_lot_risk_pct else None
+        outcome = sim.run(order, risk_money, max_loss)
         outcomes.append(outcome)
         if outcome.status == "filled":
             per_day[day] += 1

@@ -94,6 +94,8 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         lot_cap = bot_settings.max_lot(journal, p.get("max_lot"))
         caps = bot_settings.risk_caps(journal, p.get("risk_caps"))
         positions = bot_settings.max_positions(journal, p.get("max_positions"))
+        min_lot_risk = bot_settings.min_lot_risk(journal, p.get("min_lot_max_risk_pct"))
+        custom_min_lot = bool(journal.get_kv(bot_settings.KEY_MIN_LOT_RISK))
         custom_positions = bool(journal.get_kv(bot_settings.KEY_POSITIONS))
         risk_now = capped_risk(risk, caps, capital) if risk else risk
     today = trading_date(now, state.cfg["sessions"])
@@ -108,6 +110,7 @@ def _bot_summary(state: AppState, name: str, bc: dict, floating: float, now: pd.
         "risk_pct": risk, "risk_custom": custom_risk, "risk_default": p.get("risk_pct"),
         "capital": capital, "capital_custom": custom_capital, "risk_now": risk_now,
         "max_lot": lot_cap, "risk_caps": caps,
+        "min_lot_risk": min_lot_risk, "min_lot_risk_custom": custom_min_lot, "min_lot_risk_default": p.get("min_lot_max_risk_pct"),
         "max_positions": positions, "max_positions_custom": custom_positions,
         "max_positions_default": p.get("max_positions"), "max_per_day": p.get("max_per_day"),
         "trades": int(len(trades)), "wins": int((trades["r_multiple"] > 0).sum()) if len(trades) else 0,
@@ -218,6 +221,7 @@ class BotSettings(BaseModel):
     max_lot: float | None = None    # None = theo playbook.yaml
     risk_caps: list[list[float]] | None = None    # [[vốn ≥ X$, % tối đa], ...]; [] = không chặn; None = theo playbook
     max_positions: int | None = None  # số lệnh mở cùng lúc tối đa (nhóm lệnh chính); None = theo playbook
+    min_lot_risk: float | None = None  # lot < tối thiểu: vẫn vào nếu lỗ tại SL ≤ % vốn bot này; None = theo playbook
 
 
 @router.post("/bots/{name}/settings")
@@ -230,7 +234,7 @@ def save_bot_settings(name: str, body: BotSettings, state: AppState = Depends(ge
     with state.journal(f"bot:{name}") as journal:
         try:
             bot_settings.save(journal, body.capital, body.risk_pct, pd.Timestamp.now(tz="UTC"), body.max_lot,
-                              body.risk_caps, body.max_positions)
+                              body.risk_caps, body.max_positions, body.min_lot_risk)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     return {"ok": True}

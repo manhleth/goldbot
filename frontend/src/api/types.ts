@@ -17,6 +17,8 @@ export interface BotSummary {
   /** Vốn hiện tại của bot (đặt tay hoặc mặc định) + % rủi ro đang dùng. */
   capital: number; capital_custom: boolean; risk_custom: boolean; risk_default: number | null;
   risk_now: number | null; max_lot: number | null; risk_caps: [number, number][];
+  /** Lot tính ra < lot tối thiểu: vẫn vào lot tối thiểu nếu lỗ tại SL ≤ % vốn bot này (null = bỏ lệnh). */
+  min_lot_risk: number | null; min_lot_risk_custom: boolean; min_lot_risk_default: number | null;
   /** Tín hiệu bị lỡ còn vào trễ được (bot kiểm tra mỗi chu kỳ, playbook/late_entry.py). */
   late: LateSignal[];
   /** Chặn mở lệnh quanh tin mạnh / spread rộng (news/guard.py), cập nhật mỗi chu kỳ bot. */

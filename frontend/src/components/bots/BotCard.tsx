@@ -58,7 +58,7 @@ const AUTOSAVE_MS = 1000;
 const MAX_POSITIONS = 20;  // như execution/bot_settings.MAX_POSITIONS
 type Num = number | "";
 
-interface Draft { capital: Num; risk: Num; maxLot: Num; caps: RiskCaps; positions: Num }
+interface Draft { capital: Num; risk: Num; maxLot: Num; caps: RiskCaps; positions: Num; minLot: Num }
 
 const draftOf = (bot: BotSummary): Draft => ({
   capital: bot.capital_custom ? Math.round(bot.capital) : "",
@@ -66,6 +66,7 @@ const draftOf = (bot: BotSummary): Draft => ({
   maxLot: bot.max_lot ?? "",
   caps: bot.risk_caps ?? [],
   positions: bot.max_positions_custom && bot.max_positions != null ? bot.max_positions : "",
+  minLot: bot.min_lot_risk_custom && bot.min_lot_risk != null ? bot.min_lot_risk : "",
 });
 
 /** Giá trị hợp lệ để lưu (ô trống = mặc định); sai → thông báo lỗi. */
@@ -73,6 +74,7 @@ function problemOf(d: Draft): string | null {
   if (d.capital !== "" && d.capital < 10) return "Vốn phải ≥ 10$";
   if (d.risk !== "" && !(d.risk > 0 && d.risk <= 50)) return "Rủi ro phải trong (0, 50]%";
   if (d.maxLot !== "" && !(d.maxLot > 0)) return "Lot tối đa phải > 0";
+  if (d.minLot !== "" && !(d.minLot > 0 && d.minLot <= 50)) return "Rủi ro tối đa khi vào lot tối thiểu phải trong (0, 50]%";
   if (d.positions !== "" && !(Number.isInteger(d.positions) && d.positions >= 1 && d.positions <= MAX_POSITIONS))
     return `Số lệnh mở tối đa phải là số nguyên 1–${MAX_POSITIONS}`;
   if (d.caps.some(([v, p]) => !(v > 0 && p > 0 && p <= 50))) return "Mốc rủi ro: vốn > 0 và % trong (0, 50]";
@@ -110,11 +112,12 @@ function SettingsEditor({ bot }: { bot: BotSummary }) {
       setDirty(false);
       save.mutate({ name: bot.name, capital: draft.capital === "" ? null : draft.capital,
         risk_pct: draft.risk === "" ? null : draft.risk, max_lot: draft.maxLot === "" ? null : draft.maxLot,
-        risk_caps: draft.caps, max_positions: draft.positions === "" ? null : draft.positions });  // [] = không chặn; "Về mặc định" mới gửi null
+        risk_caps: draft.caps, max_positions: draft.positions === "" ? null : draft.positions,
+        min_lot_risk: draft.minLot === "" ? null : draft.minLot });  // [] = không chặn; "Về mặc định" mới gửi null
     }, AUTOSAVE_MS);
     return () => clearTimeout(id);
   }, [draft, dirty, problem]);  // eslint-disable-line react-hooks/exhaustive-deps
-  const reset = () => save.mutate({ name: bot.name, capital: null, risk_pct: null, max_lot: null, risk_caps: null, max_positions: null },
+  const reset = () => save.mutate({ name: bot.name, capital: null, risk_pct: null, max_lot: null, risk_caps: null, max_positions: null, min_lot_risk: null },
     { onSuccess: () => setOpened(false) });
   const status = problem ? { c: "red", t: `Chưa lưu: ${problem}` }
     : save.isError ? { c: "red", t: `Lỗi khi lưu: ${(save.error as Error)?.message ?? ""}` }
@@ -140,6 +143,11 @@ function SettingsEditor({ bot }: { bot: BotSummary }) {
             value={draft.risk} onChange={(v) => edit({ risk: num(v) })} />
           <NumberInput size="xs" label="Lot tối đa mỗi lệnh" placeholder="không giới hạn" min={0.01} step={1} decimalScale={2}
             value={draft.maxLot} onChange={(v) => edit({ maxLot: num(v) })} />
+          <NumberInput size="xs" label="Rủi ro tối đa khi vào lot tối thiểu (% vốn bot)"
+            placeholder={bot.min_lot_risk_default != null ? `Mặc định: ${bot.min_lot_risk_default}%` : "Trống = bỏ lệnh"}
+            min={0.1} max={50} step={1} decimalScale={2}
+            description="SL xa làm lot tính ra nhỏ hơn lot tối thiểu của sàn → vẫn vào lot tối thiểu nếu lỗ tại SL không vượt mức này, không thì bỏ lệnh"
+            value={draft.minLot} onChange={(v) => edit({ minLot: num(v) })} />
           <NumberInput size="xs" label="Số lệnh mở tối đa" placeholder={`Mặc định: ${bot.max_positions_default ?? "—"}`}
             min={1} max={MAX_POSITIONS} step={1} allowDecimal={false}
             description="Lệnh mở cùng lúc của bot. Để trống = theo playbook.yaml; lệnh có suất riêng (sóng, Ichimoku) không tính"
@@ -213,6 +221,8 @@ function RiskLine({ bot }: { bot: BotSummary }) {
           note={cap ? `đặt ${bot.risk_pct}%, chặn còn ${cap[1]}% vì vốn ≥ ${money(cap[0])}$` : bot.risk_custom ? "đặt tay" : "theo cấu hình"} />
       )}
       <Fact label="Lot tối đa" value={bot.max_lot ? `${bot.max_lot}` : "không giới hạn"} />
+      <Fact label="Lot tối thiểu" value={bot.min_lot_risk != null ? `vào nếu lỗ ≤ ${bot.min_lot_risk}% ≈ ${money(bot.capital * bot.min_lot_risk / 100)}$` : "bỏ lệnh"}
+        note={bot.min_lot_risk_custom ? "đặt tay" : undefined} />
       <Fact label="Giới hạn lệnh" value={`${bot.max_positions ?? "—"} mở cùng lúc`}
         note={[bot.max_positions_custom ? "đặt tay" : null, bot.max_per_day != null ? `${bot.max_per_day} lệnh/ngày` : null]
           .filter(Boolean).join(" · ") || undefined} />

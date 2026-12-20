@@ -37,16 +37,19 @@ def risk_budget(equity: float, risk_cfg: dict) -> float:
     raise ValueError(f"risk.sizing không hợp lệ: {mode}")
 
 
-def lot_size(risk_money: float, sl_distance: float, spec: SymbolSpec, min_lot_fallback: bool = False) -> float:
+def lot_size(risk_money: float, sl_distance: float, spec: SymbolSpec, min_lot_fallback: bool = False,
+             min_lot_max_loss: float | None = None) -> float:
     """Lot làm tròn XUỐNG theo bước lot (lỗ tại SL không vượt `risk_money`); dưới lot tối thiểu → 0, hoặc lot tối thiểu
-    nếu `min_lot_fallback` (khi đó lỗ tại SL có thể vượt `risk_money`)."""
+    nếu `min_lot_fallback` (lỗ tại SL không giới hạn) hay nếu lỗ tại SL với lot tối thiểu ≤ `min_lot_max_loss`."""
     per_lot = spec.money(sl_distance, 1.0)
     if per_lot <= 0 or risk_money <= 0:
         return 0.0
     lot = min(floor_to_step(risk_money / per_lot, spec.volume_step), spec.volume_max)
     if lot >= spec.volume_min:
         return lot
-    return spec.volume_min if min_lot_fallback else 0.0
+    if min_lot_fallback or (min_lot_max_loss is not None and spec.money(sl_distance, spec.volume_min) <= min_lot_max_loss):
+        return spec.volume_min
+    return 0.0
 
 
 def split_legs(lot: float, fraction: float, spec: SymbolSpec) -> tuple[float, ...]:

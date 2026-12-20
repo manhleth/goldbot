@@ -290,6 +290,8 @@ methods:
     asia_box: { box: ["00:00", "07:00"], min_coverage: 1.0, min_width: 1.5, offset: 0.10, sl_offset: 0.50,
                 tp_r: 2.0, cancel: "12:00" }
     learning: { min_trades: 5, window: 20, min_expectancy: 0.0 }
+    min_lot_max_risk_pct: null   # lot tính ra < lot tối thiểu (SL xa, vốn nhỏ): vẫn vào lot tối thiểu nếu lỗ tại SL ≤ N% vốn
+                                 # bot; null = bỏ lệnh. Chỉnh từng máy trên thẻ bot (web). Chưa backtest trên tài khoản micro
     context: { adx: { tf: D1, period: 14, strong: 25, weak: 20 } }   # bối cảnh ghi vào từng lệnh (chỉ để xem lại)
     channel_bias: null       # tắt (người dùng 2026-11-25): MJ Capital chỉ là nguồn học cách vẽ/phân tích. Bật lại: { valid_days: 60, mode: block_against }
 

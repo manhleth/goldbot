@@ -23,6 +23,8 @@ def test_lot_size_rounds_down_and_respects_min():
     assert lot_size(100, 5.0, SPEC) == pytest.approx(0.2)
     assert lot_size(100, 3.0, SPEC) == pytest.approx(0.33)
     assert lot_size(1, 50.0, SPEC) == 0.0
+    assert lot_size(1, 50.0, SPEC, min_lot_max_loss=49.9) == 0.0       # lot tối thiểu lỗ 50$ > trần
+    assert lot_size(1, 50.0, SPEC, min_lot_max_loss=50) == 0.01       # trong trần → vào lot tối thiểu
 
 
 def test_risk_budget_modes():

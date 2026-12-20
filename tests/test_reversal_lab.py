@@ -59,6 +59,19 @@ def test_money_run_compounds_from_capital():
     assert trades["s1"]["reason"] == "tp" and abs(trades["s1"]["pnl"] - 20) < 0.01
 
 
+def test_simulate_min_lot_cap_in_percent_of_equity():
+    # rủi ro 0,01% × 100$ = 0,01$ < lot tối thiểu (0,01 lot × SL 2 = 2$): bỏ, trừ khi trần ≥ 2% vốn
+    df = _frame([(100.5, 99.5, 100), (100.5, 99, 100), (100, 95, 96), (97, 95, 96)])
+    bars = Bars.from_frame(df, SPEC.point, 0, pd.Timedelta(hours=1))
+    order = Order("a", T0 + pd.Timedelta(hours=1), Direction.SELL, MARKET, sl=102.0, tp=96.0, sl_dist=2.0)
+    sessions = {"trading_day_start": "17:00", "timezone": "America/New_York"}
+    run = lambda cap: simulate([order], OrderSimulator(bars, SPEC, 20, 0, []),  # noqa: E731
+                               Limits(1, None, 0.01, 100.0, min_lot_risk_pct=cap), SPEC, sessions)[0]
+    assert run(None).reason == "lot_too_small" and run(1.99).reason == "lot_too_small"
+    filled = run(2.0)
+    assert filled.status == "filled" and filled.volume == SPEC.volume_min
+
+
 def test_matches_filters():
     it = {"direction": "SELL", "status": "sl_far", "kind": "double_top", "blocked": False}
     assert matches(it, None, None, None) and matches(it, "SELL", "rejected", "double_top")

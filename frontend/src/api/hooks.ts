@@ -235,7 +235,7 @@ export const actions = {
   closePosition: ({ name, ticket }: { name: string; ticket: number }) =>
     send<CloseResult>("POST", `/api/bots/${name}/close`, { ticket }),
   saveBotSettings: ({ name, ...body }: { name: string; capital: number | null; risk_pct: number | null;
-    max_lot: number | null; risk_caps: [number, number][] | null; max_positions: number | null }) =>
+    max_lot: number | null; risk_caps: [number, number][] | null; max_positions: number | null; min_lot_risk: number | null }) =>
     send("POST", `/api/bots/${name}/settings`, body),
   killSwitch: (enabled: boolean) => send<{ kill_switch: boolean }>("POST", "/api/killswitch", { enabled }),
   refreshNews: () => send<{ count: number }>("POST", "/api/news/refresh"),

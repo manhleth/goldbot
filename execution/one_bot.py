@@ -550,9 +550,20 @@ class OneBot:
             pct = capped_risk(pct, bot_settings.risk_caps(self._journal, p.get("risk_caps")), capital)
         risk_money = capital * pct / 100 if pct else p["risk_per_trade_money"]
         risk_money *= order.risk_scale
-        volume = lot_size(risk_money, dist, spec, bool(p.get("min_lot_fallback")))
+        min_pct = bot_settings.min_lot_risk(self._journal, p.get("min_lot_max_risk_pct"))
+        max_loss = capital * min_pct / 100 if min_pct else None
+        volume = lot_size(risk_money, dist, spec, bool(p.get("min_lot_fallback")), max_loss)
+        min_loss = spec.money(dist, spec.volume_min)
         if volume <= 0:
+            log.warning("[%s] Bỏ %s: lot tối thiểu %g lỗ %.2f$ tại SL (cách %.2f) > rủi ro %.2f$%s", self.name, order.key,
+                        spec.volume_min, min_loss, dist, risk_money,
+                        f" và > mức tối đa khi vào lot tối thiểu {min_pct:g}% = {max_loss:.2f}$" if max_loss else
+                        " — đặt \"Rủi ro tối đa khi vào lot tối thiểu\" trên thẻ bot để vẫn vào")
             return False
+        if min_loss > risk_money and max_loss is not None:
+            risk_money = min_loss
+            order = replace(order, reasons=(*order.reasons, f"Vào lot tối thiểu {spec.volume_min:g}: lỗ tại SL {min_loss:.2f}$ "
+                                                              f"(≤ {min_pct:g}% vốn = {max_loss:.2f}$)"))
         sl = price - int(d) * dist
         tp = self._take_profit(order, price)
         kind = order.key.split(":")[1]

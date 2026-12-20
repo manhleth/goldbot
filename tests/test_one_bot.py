@@ -436,3 +436,20 @@ def test_late_list_hides_direction_blocked_by_manual_bias(tmp_path):
     manual_bias.save(journal, [manual_bias.new_item(None, T - pd.Timedelta(hours=1), hours=24, force="BUY", risk_ack=True)])
     bot._publish_late([_late(buy), _late(sell)], T)
     assert [i["direction"] for i in json.loads(journal.get_kv("late_candidates"))["items"]] == ["BUY"]
+
+
+def test_open_min_lot_only_within_max_risk_option():
+    from execution import bot_settings
+    j = KVJournal()
+    bot_settings.save(j, 100.0, None, T)                       # vốn bot 100$, rủi ro 5% = 5$
+    broker, store = FakeBroker(), FakeStore()
+    bot = _bot(broker, store, FakeEngine(), journal=j)
+    loss = SPEC.money(100.0, SPEC.volume_min)                  # lỗ tại SL 100$ với lot tối thiểu
+    assert loss > 5.0 and not bot._open(_decision(sl_dist=100.0), T, data=None) and broker.sent == []
+    bot_settings.save(j, 100.0, None, T, min_lot=loss - 0.01)  # mức tối đa thấp hơn lỗ → vẫn bỏ
+    assert not bot._open(_decision(sl_dist=100.0), T, data=None)
+    bot_settings.save(j, 100.0, None, T, min_lot=loss)         # % vốn 100$ = đúng số tiền lỗ → vào lot tối thiểu
+    assert bot._open(_decision(sl_dist=100.0), T, data=None)
+    assert broker.sent[0][1] == SPEC.volume_min and "Vào lot tối thiểu" in store.legs[0]["reasons"][-1]
+    with pytest.raises(ValueError):
+        bot_settings.save(j, None, None, T, min_lot=80.0)
